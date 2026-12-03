@@ -220,7 +220,9 @@ function perPlate(mesh, o) {
   return Math.max(1, Math.floor(A1.bed / w) * Math.floor(A1.bed / d));
 }
 // Your slicer's numbers for one model teach the estimate (stored in your settings, applies to every model)
-const calib = () => settings.bizCalib || {};
+// "Match my slicer" factors are tied to the estimator version: when the estimator improves, old factors would skew it
+const EST_V = 3;
+const calib = () => { const c = settings.bizCalib || {}; return c.v === EST_V ? c : {}; };
 const hm = (h) => { const m = Math.round(h * 60); return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`; };
 
 // ── Models tab ──
@@ -236,6 +238,7 @@ const optsFromForm = () => ({ infill: val('infill', 20), material: $('mat').valu
 function refreshEstimate() {
   if (!mesh) return;
   const o = optsFromForm(), g = grams(mesh, o);
+  if (val('sgr', 0)) g.grams = val('sgr', 0);   // your slicer's number wins for this model
   const one = printTime(mesh, o, 1), fit = perPlate(mesh, o), plate = printTime(mesh, o, fit);
   const hours = val('hrs', 0) || Math.round(one * 100) / 100;
   const c = printCost(g.grams, hours, o.material), cp = printCost(g.grams, plate / fit, o.material);
@@ -243,10 +246,10 @@ function refreshEstimate() {
     <div class="t"><b>Cost to print one: ${money(c.total)}</b> = ${money(c.mat)} filament (${money(c.perKg)}/kg ${esc(o.material)}, ${c.from}) + ${money(c.mach)} printer time (${money(c.rate)}/hr)${fit > 1 ? ` · on a full plate ${money(cp.total)} each` : ''}. Log filament purchases in Supplies to use your real price.</div><div class="t">${o.material} · ${o.infill}% infill · ${o.layer} mm layers · ${g.supGrams ? `${SUPPORTS[o.supports].label.toLowerCase()} supports ${g.supGrams.toFixed(1)} g` : o.supports && o.supports !== 'none' ? 'no supports needed' : 'no supports'} · ${g.size.map((d) => d.toFixed(1)).join(' × ')} mm · ${mesh.triangles.toLocaleString()} triangles</div>
     <div class="t">Bambu A1: 1 piece ≈ ${hm(one)} · a full plate of ${fit} ≈ ${hm(plate)} (${hm(plate / fit)} each). Includes ~6 min prep${o.timelapse ? ' + timelapse' : ''} per plate.${calib().g || calib().t ? ' Tuned to your slicer.' : ''}</div>`;
   $('calRow').hidden = false;
-  $('hrs').placeholder = hm(one);
+  $('hrs').placeholder = hm(one); $('sgr').placeholder = `${grams(mesh, o).grams.toFixed(1)} (estimate)`;
   $('saveModel').disabled = false;
 }
-['infill', 'mat', 'walls', 'tb', 'extra', 'scale', 'units', 'hrs', 'layer', 'lapse', 'sup'].forEach((id) => $(id).addEventListener('input', refreshEstimate));
+['infill', 'mat', 'walls', 'tb', 'extra', 'scale', 'units', 'hrs', 'sgr', 'layer', 'lapse', 'sup'].forEach((id) => $(id).addEventListener('input', refreshEstimate));
 $('infill').addEventListener('input', () => { $('infillV').textContent = `${$('infill').value}%`; });
 $('stl').addEventListener('change', async (e) => {
   const f = e.target.files[0]; if (!f) return;
@@ -289,7 +292,7 @@ $('calForm').addEventListener('submit', async (e) => {
   const o = optsFromForm(), sg = val('calG', 0), sm = parseTime($('calT').value);
   if (!sg && !sm) return note('Enter the grams and/or total time your slicer shows for this model.');
   const raw = grams(mesh, o).rawGrams, rawT = printTime(mesh, o, 1, true);
-  const next = { ...calib(), ...(sg ? { g: sg / raw } : {}), ...(sm ? { t: sm / 60 / rawT } : {}), from: $('mname').value || meshName, at: today() };
+  const next = { ...calib(), ...(sg ? { g: sg / raw } : {}), ...(sm ? { t: sm / 60 / rawT } : {}), from: $('mname').value || meshName, at: today(), v: EST_V };
   await saveSettings({ bizCalib: next }); note(`Tuned to your slicer: grams ×${(next.g || 1).toFixed(2)}, time ×${(next.t || 1).toFixed(2)}. Every model uses this now.`);
   $('calG').value = ''; $('calT').value = ''; refreshEstimate();
 });
@@ -303,6 +306,7 @@ function parseTime(t) {   // "53m20s", "1h 6m", "53:20", "0.9" (hours) -> minute
 $('saveModel').onclick = async () => {
   if (!mesh) return;
   const o = optsFromForm(), g = grams(mesh, o);
+  if (val('sgr', 0)) g.grams = val('sgr', 0);
   const fit = perPlate(mesh, o), one = printTime(mesh, o, 1), plate = printTime(mesh, o, fit);
   const hours = val('hrs', 0) || Math.round(one * 100) / 100;
   const c = printCost(g.grams, hours, o.material);
@@ -389,13 +393,20 @@ function stock() {
   for (const o of orders) if (o.material && o.material !== 'None') (s[o.material] ||= { type: o.material, bought: 0, used: 0, spent: 0, last: null }).used += num(o.grams) / 1000;
   return Object.values(s).map((x) => ({ ...x, left: x.bought - x.used, pct: x.bought ? Math.max(0, (x.bought - x.used) / x.bought) : 0 })).sort((a, b) => a.pct - b.pct);
 }
+// Colors and finishes you've bought, per material (e.g. PLA: Blue Gloss 2 kg · Blue Matte 1 kg · Blue Glow 1 kg)
+function variantsOf(type) {
+  const v = {};
+  for (const m of materials) if (m.type === type && (m.color || m.finish)) { const k = [m.color, m.finish].filter(Boolean).join(' '); (v[k] ||= { k, kg: 0 }).kg += num(m.kg); }
+  return Object.values(v).sort((x, y) => y.kg - x.kg);
+}
 function renderSupplies() {
   const sup = settings.bizSuppliers || {}, rows = stock();
   $('supplyList').innerHTML = rows.length ? rows.map((r) => {
     const low = r.bought > 0 && r.pct <= 0.15, unit = /bag|box|label|sticker/i.test(r.type) ? 'pcs' : 'kg';
     return `<div class="row2 ${low ? 'low' : ''}"><span><b>${esc(r.type)}</b> ${low ? '<em>LOW</em>' : ''}
       <div class="bar"><i style="width:${Math.round(r.pct * 100)}%"></i></div>
-      <div class="t">${r.left.toFixed(2)} ${unit} left of ${r.bought.toFixed(2)} · used ${r.used.toFixed(2)}${r.last ? ` · last bought ${esc(r.last.date || '')}${r.last.brand ? ` (${esc(r.last.brand)})` : ''} ${money(r.last.cost)}` : ''}</div></span>
+      <div class="t">${r.left.toFixed(2)} ${unit} left of ${r.bought.toFixed(2)} · used ${r.used.toFixed(2)}${r.last ? ` · last bought ${esc(r.last.date || '')}${r.last.brand ? ` (${esc(r.last.brand)})` : ''} ${money(r.last.cost)}` : ''}</div>
+      ${variantsOf(r.type).length ? `<div class="t" style="color:var(--text)">${variantsOf(r.type).map((v) => `${esc(v.k)} ${+v.kg.toFixed(2)} ${unit}`).join(' · ')}</div>` : ''}</span>
       <span class="acts">${sup[r.type] ? `<a class="btn" href="${esc(sup[r.type])}" target="_blank" rel="noopener">Reorder</a>` : ''}<button class="ghost" data-sup="${esc(r.type)}">${sup[r.type] ? 'Link' : 'Add link'}</button></span></div>`;
   }).join('') : '<div class="t">Log material purchases below (or in the planner\'s Eddies → Business).</div>';
 }
@@ -407,10 +418,10 @@ $('supplyList').addEventListener('click', async (e) => {
 });
 $('buy').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const data = { type: $('btype').value.trim(), brand: $('bbrand').value.trim(), color: '', kg: num($('bkg').value), cost: num($('bcost').value), date: today() };
+  const data = { type: $('btype').value.trim(), brand: $('bbrand').value.trim(), color: $('bcolor').value.trim(), finish: $('bfinish').value, kg: num($('bkg').value), cost: num($('bcost').value), date: today() };
   if (!data.type || !data.kg) return note('Need a material and an amount.');
-  await addItem('materials', data); materials = await items('materials'); renderSupplies(); note(`Logged ${data.kg} of ${data.type}.`);
-  $('bkg').value = ''; $('bcost').value = '';
+  await addItem('materials', data); materials = await items('materials'); renderSupplies(); note(`Logged ${data.kg} of ${[data.color, data.finish, data.type].filter(Boolean).join(' ')}.`);
+  $('bkg').value = ''; $('bcost').value = ''; $('bcolor').value = ''; $('bfinish').value = '';
 });
 
 // ── Proofs tab ──
@@ -433,8 +444,9 @@ const showPicked = () => { $('pcount').textContent = picked.length ? `${picked.l
 ['pimg', 'pimgPhotos'].forEach((id) => $(id).addEventListener('change', (e) => { picked.push(...e.target.files); e.target.value = ''; showPicked(); }));
 $('proofForm').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const files = [...picked]; if (!files.length) return note('Add the artwork (one file or a whole batch).');
-  const btn = $('proofForm').querySelector('button.primary'); btn.disabled = true;
+  const st = $('pstatus'), files = [...picked];
+  if (!files.length) { st.textContent = 'Add the artwork first: tap 🖼 Photos or 📁 Files.'; return; }
+  const btn = $('proofForm').querySelector('button.primary'); btn.disabled = true; st.textContent = `Uploading ${files.length} file${files.length === 1 ? '' : 's'}…`;
   try {
     const token = Array.from(crypto.getRandomValues(new Uint8Array(18)), (b) => b.toString(16).padStart(2, '0')).join('');
     const folder = `proofs/${today()}-${token.slice(0, 8)}`, arts = new Array(files.length);
@@ -454,10 +466,13 @@ $('proofForm').addEventListener('submit', async (e) => {
     if (data.orderId) await patchItem(data.orderId, { status: 'Proof sent' }).catch(() => {});
     const link = proofLink({ id: row.id, token });
     $('proofForm').reset(); picked = []; showPicked();
-    if (navigator.share) navigator.share({ title: data.title, text: `Your proof from Saints Print Studio: ${data.title}`, url: link }).catch(() => {});
-    else (navigator.clipboard?.writeText(link) || Promise.reject()).then(() => note('Link copied. Send it to your client.')).catch(() => note(link));
+    // iPhone only opens the share sheet straight from a tap, so the upload finishes first and you tap Send
+    st.innerHTML = `✓ Proof ready: ${esc(data.title)}<div class="btns" style="margin-top:6px"><button type="button" class="primary" id="pshare">📤 Send to client</button><button type="button" id="pcopy">Copy link</button></div><div class="path" style="word-break:break-all">${esc(link)}</div>`;
+    $('pshare').onclick = () => (navigator.share ? navigator.share({ title: data.title, text: `Your proof from Saints Print Studio: ${data.title}`, url: link }).catch(() => {}) : copyText(link, 'Link copied. Send it to your client.'));
+    $('pcopy').onclick = () => copyText(link, 'Link copied.');
+    st.scrollIntoView({ behavior: 'smooth', block: 'center' });
     loadProofs();
-  } catch (err) { note(err.message); }
+  } catch (err) { st.textContent = `Couldn't make the proof: ${err.message}`; }
   finally { btn.disabled = false; btn.textContent = 'Make link & send'; }
 });
 async function loadProofs() {
@@ -599,7 +614,12 @@ function libBody(d, box) {
   const st = box._st || (box._st = { inf: '20', sup: false, mat: 'PLA', pick: defaultPick(d.parts) });
   const sel = d.parts.filter((_, i) => st.pick[i]), k = (FILAMENTS[st.mat]?.density || 1.24) / 1.24;   // library numbers are PLA; other filaments weigh more or less
   const tot = sel.reduce((a2, p) => { const n = partNums(p, st.inf, st.sup); return { g: a2.g + n.g * k, h: a2.h + n.h }; }, { g: 0, h: 0 });
-  if (sel.length > 1) tot.h = Math.max(0.05, tot.h - ((sel.length - 1) * A1.prepMin) / 60);   // parts printed together share one warm-up
+  if (sel.length > 1) {   // parts on one plate share one warm-up, and the timelapse photo is taken once per layer, not per part
+    const lay = sel.map((p) => p.layers || Math.round(p.size[2] / 0.2)), tall = Math.max(...lay);
+    tot.h = Math.max(0.05, tot.h - ((sel.length - 1) * A1.prepMin) / 60 - ((lay.reduce((s, x) => s + x, 0) - tall) * A1.lapseS) / 3600);
+  }
+  const mt = (settings.bizLibMatch || {})[d.id], raw = { ...tot };
+  if (mt && mt.rawG && mt.rawH) { tot.g *= mt.g / mt.rawG; tot.h *= mt.h / mt.rawH; }   // you matched this design to Bambu once
   const c = printCost(tot.g, tot.h, st.mat), plate = Math.min(...sel.map((p) => p.perPlate || 1));
   const threads = d.parts.flatMap((p) => (p.threads || []).map((t) => `${p.name}: ${t.side} thread Ø${t.majorD}/${t.minorD} mm`));
   box.querySelector('.body').innerHTML = `
@@ -611,9 +631,11 @@ function libBody(d, box) {
     <div class="tot">${sel.length ? `${tot.g.toFixed(1)} g · ${hm(tot.h)} · ${money(c.total)} to print` : 'Pick at least one part'}</div>
     ${sel.length ? `<div class="t">${money(c.mat)} filament + ${money(c.mach)} printer time · a plate fits ~${plate} sets</div>` : ''}
     ${threads.length ? `<div class="t">${threads.map(esc).join('<br>')}</div>` : ''}
+    <div class="t" style="margin-top:6px">${mt ? `✓ Matched to Bambu on ${esc(mt.at || '')} (${mt.g} g · ${hm(mt.h)} for that set).` : 'Off from Bambu? Slice the same parts there and enter its total:'}</div>
+    <div class="opts"><input data-mg placeholder="Bambu grams" inputmode="decimal" style="width:110px"><input data-mt placeholder="time e.g. 1h16m" style="width:130px"><button class="ghost" data-lmatch="1">${mt ? 'Re-match' : 'Match'}</button>${mt ? '<button class="ghost" data-lunmatch="1">Clear</button>' : ''}</div>
     <div class="btns" style="margin-top:6px"><button class="primary" data-lquote="1">Quote this</button><button data-lsave="1">Save to my models</button><button data-lpath="1">Copy file location</button></div>
     <div class="path">${d.parts.filter((_, i) => st.pick[i]).map((p) => esc(p.path)).join('<br>')}</div>`;
-  box._tot = { ...tot, sel, st };
+  box._tot = { ...tot, raw, sel, st };
 }
 $('libQ').addEventListener('input', () => { clearTimeout(renderLibrary.t); renderLibrary.t = setTimeout(renderLibrary, 150); });
 $('libGroups').addEventListener('click', (e) => { const b = e.target.closest('[data-lg]'); if (!b) return; libGroup = b.dataset.lg; $('libGroups').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); renderLibrary(); });
@@ -631,6 +653,13 @@ $('libList').addEventListener('click', async (e) => {
     await addItem('models', { name: d.name, grams: +t.g.toFixed(1), hours: +t.h.toFixed(2), costEach: +printCost(t.g, t.h, t.st.mat).total.toFixed(2), perPlate: fit, material: t.st.mat, infill: +t.st.inf, supports: t.st.sup ? 'slim' : 'none', walls: 2, layer: 0.2, size: t.sel[0].size, timeBy: 'library', file: t.sel.map((p) => p.file).join(' + '), fromLibrary: d.id });
     note(`Saved ${d.name} to your models.`); await loadModels(); renderQuoteModels();
   }
+  if (e.target.closest('[data-lmatch]')) {
+    const g = num(box.querySelector('[data-mg]').value), h = parseTime(box.querySelector('[data-mt]').value) / 60;
+    if (!g || !h) { box.querySelector('[data-mg]').focus(); return; }
+    await saveSettings({ bizLibMatch: { ...(settings.bizLibMatch || {}), [d.id]: { g, h, rawG: t.raw.g, rawH: t.raw.h, at: today() } } });
+    libBody(d, box); return;
+  }
+  if (e.target.closest('[data-lunmatch]')) { const m = { ...(settings.bizLibMatch || {}) }; delete m[d.id]; await saveSettings({ bizLibMatch: m }); libBody(d, box); return; }
   if (e.target.closest('[data-lpath]')) copyText(t.sel.map((p) => p.path).join('\n'), 'File location copied (Downloads › SPS STL on your Mac).');
 });
 $('libList').addEventListener('change', (e) => {
@@ -792,18 +821,19 @@ function renderFlavors() {
   renderNameLib();
 }
 // ── Name library: kept + your own names, by category (the generator studies it) ──
-let nlCat = 'All';
+let nlCat = 'New';   // New = your 12 newest names (default); All = the whole library
 const catOf = (k) => k.category || String(k.combo || '').split('+').slice(1).join('+').trim() || 'Uncategorized';
 function renderNameLib() {
   const cats = [...new Set(fnKept.map(catOf))].sort();
-  if (nlCat !== 'All' && !cats.includes(nlCat)) nlCat = 'All';
-  $('nlCats').innerHTML = ['All', ...cats].map((c) => `<button class="${c === nlCat ? 'on' : ''}" data-nlc="${esc(c)}">${c === 'All' ? 'Newest' : esc(c)} ${c === 'All' ? Math.min(12, fnKept.length) : fnKept.filter((k) => catOf(k) === c).length}</button>`).join('');
+  if (!['New', 'All'].includes(nlCat) && !cats.includes(nlCat)) nlCat = 'New';
+  const count = (c) => (c === 'New' ? Math.min(12, fnKept.length) : c === 'All' ? fnKept.length : fnKept.filter((k) => catOf(k) === c).length);
+  $('nlCats').innerHTML = ['New', 'All', ...cats].map((c) => `<button class="${c === nlCat ? 'on' : ''}" data-nlc="${esc(c)}">${esc(c)} ${count(c)}</button>`).join('');
   $('nlCatList').innerHTML = cats.map((c) => `<option value="${esc(c)}">`).join('');
   const q = $('nlQ').value.trim().toLowerCase();
-  const all = fnKept.filter((k) => (nlCat === 'All' || catOf(k) === nlCat) && (!q || `${k.name} ${catOf(k)} ${k.note || ''}`.toLowerCase().includes(q)));
-  const recentOnly = nlCat === 'All' && !q && all.length > 12, list = recentOnly ? all.slice(0, 12) : all;   // "All" = your 12 newest; pick a category or search for the rest
+  const all = fnKept.filter((k) => (nlCat === 'All' || nlCat === 'New' || catOf(k) === nlCat) && (!q || `${k.name} ${catOf(k)} ${k.note || ''}`.toLowerCase().includes(q)));
+  const list = nlCat === 'New' && !q ? all.slice(0, 12) : all;   // newest first; search looks through everything
   $('fnSaved').innerHTML = list.length ? list.map((k) => `<div class="fn"><span><b>${esc(k.name)}</b><small>${esc(catOf(k))}${k.source === 'mine' ? ' · yours' : ''}${k.note ? ` · ${esc(k.note)}` : ''}</small></span><span style="display:flex;gap:6px"><button data-fcopyk="${k.id}">⧉</button><button data-fcat="${k.id}" title="Change category">🏷</button><button data-funkeep="${k.id}">✕</button></span></div>`).join('')
-    + (recentOnly ? `<div class="t" style="margin-top:6px">Showing your 12 newest of ${all.length}. Pick a category or search to see the rest.</div>` : '')
+    + (nlCat === "New" && !q && all.length > 12 ? `<div class="t" style="margin-top:6px">Your 12 newest of ${all.length}. Tap All or a category for the rest.</div>` : '')
     + `<button id="fnCopyAll" style="margin-top:8px">Copy ${list.length} name${list.length === 1 ? '' : 's'}</button>` : '<div class="t">No names here yet.</div>';
 }
 $('nlQ').addEventListener('input', renderNameLib);
@@ -813,7 +843,7 @@ $('nlAdd').onclick = async () => {
   if (!names.length) return;
   const have = new Set(fnKept.map((k) => k.name.toLowerCase())), add = names.filter((n) => !have.has(n.toLowerCase()));
   for (const n of add) await addItem('flavor_names', { name: n, category: cat, source: 'mine', at: today() });
-  $('nlNew').value = ''; fnKept = await items('flavor_names'); nlCat = cat; renderNameLib();
+  $('nlNew').value = ''; fnKept = await items('flavor_names'); nlCat = 'New'; renderNameLib();
   $('nlAdd').textContent = `Added ${add.length}${names.length > add.length ? ` (${names.length - add.length} already there)` : ''} ✓`; setTimeout(() => { $('nlAdd').textContent = 'Add to library'; }, 3000);
 };
 // Your own names teach him your taste (saved in settings, sent with every batch)
@@ -844,7 +874,7 @@ $('tab-names').addEventListener('click', async (e) => {
   }
   if (t.dataset.fcopy) copyText(fnNames[+t.dataset.fcopy].name);
   if (t.dataset.fcopyk) copyText(fnKept.find((k) => k.id === t.dataset.fcopyk)?.name || '');
-  if (t.id === 'fnCopyAll') { const q = $('nlQ').value.trim().toLowerCase(); let l = fnKept.filter((k) => (nlCat === 'All' || catOf(k) === nlCat) && (!q || `${k.name} ${catOf(k)}`.toLowerCase().includes(q))); if (nlCat === 'All' && !q) l = l.slice(0, 12); copyText(l.map((k) => k.name).join('\n'), 'Names copied.'); }
+  if (t.id === 'fnCopyAll') copyText([...$('fnSaved').querySelectorAll('.fn b')].map((b) => b.textContent).join('\n'), 'Names copied.');
   if (t.id === 'fnClear') { if (!t.dataset.sure) { t.dataset.sure = '1'; t.textContent = 'Tap again to clear'; return; } fnNames = []; renderFlavors(); $('fnStatus').textContent = 'Cleared. Your 👍/👎 and kept names are saved.'; return; }
   if (t.id === 'fnKeepUp') {
     const have = new Set(fnKept.map((k) => k.name.toLowerCase())), ups = fnNames.filter((n) => fnVotes.some((v) => v.vote === 'up' && v.name.toLowerCase() === n.name.toLowerCase()) && !have.has(n.name.toLowerCase()));
