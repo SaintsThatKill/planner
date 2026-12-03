@@ -98,7 +98,7 @@
   .controls { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
   button { font: 700 .85rem var(--body); letter-spacing: .14em; text-transform: uppercase; color: var(--text);
     background: var(--surface-2); border: 1px solid var(--red-dim); padding: 10px 16px; cursor: pointer; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%); }
-  button.talk { background-color: var(--red); background-image: radial-gradient(ellipse 35% 60% at 50% 50%, rgba(255, 244, 238, .45), transparent 70%), linear-gradient(120deg, var(--cyan) 0%, var(--red) 18%, var(--red-hi) 28%, var(--red) 40%, var(--cyan) 55%, var(--red) 70%, var(--red-hi) 80%, var(--red) 90%, var(--cyan) 100%); background-size: 260% 260%, 300% 300%; animation: wave 14s ease-in-out infinite; color: var(--ink); border-color: transparent; box-shadow: 0 0 18px var(--red-glow); min-width: 170px; }
+  button.talk { background-color: var(--red); background-image: radial-gradient(ellipse 35% 60% at 50% 50%, rgba(255, 244, 238, .45), transparent 70%), linear-gradient(120deg, var(--cyan) 0%, var(--red) 18%, var(--red-hi) 28%, var(--red) 40%, var(--cyan) 55%, var(--red) 70%, var(--red-hi) 80%, var(--red) 90%, var(--cyan) 100%); background-size: 260% 260%, 300% 300%; animation: wave 14s ease-in-out infinite; color: var(--ink); border-color: transparent; box-shadow: 0 0 18px var(--red-glow); min-width: 170px; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: manipulation; }
   button:active { transform: scale(.97); }
   .grid { max-width: 980px; margin: 18px auto 0; display: grid; gap: 10px; grid-template-columns: 1fr; }
   @media (min-width: 760px) { .grid { grid-template-columns: 1fr 1fr; } .wide { grid-column: 1 / -1; } }
@@ -173,6 +173,10 @@
   .streak b { color: var(--cyan); }
   .cam { display: grid; place-items: center; padding: 0 10px; border: 1px solid var(--red-dim); cursor: pointer; font-size: 1.1rem; }
   .cal input { font-size: 16px; padding: 9px 10px; background: #0b0710; color: var(--text); border: 1px solid var(--border); width: 100%; }
+  .lvl { width: min(220px, 60vw); height: 4px; margin: 4px auto 0; background: rgba(255,255,255,.08); }
+  .lvl[hidden] { display: none; }
+  .lvl i { display: block; height: 100%; width: 0; background: var(--muted); transition: width .06s linear; }
+  .lvl.hot i { background: var(--red); }
   .note { text-align: center; font: .7rem var(--mono); color: var(--muted); margin-top: 16px; }
 </style>
 <script>/* apply saved colors before first paint */try{const v=JSON.parse(localStorage.getItem('shadow-theme-vars')||'null');if(v)for(const k in v)document.documentElement.style.setProperty(k,v[k]);}catch(e){}</script>
@@ -193,7 +197,8 @@
   <div class="stage">
     <canvas id="orb" width="760" height="900" aria-label="Shadow's orb"></canvas>
     <div class="state" id="state">idle</div>
-    <div class="say" id="say">Tap <b>Talk to Shadow</b> and just talk, or type below. Say "that's all" when you're done.</div>
+    <div class="lvl" id="lvl" hidden><i></i></div>
+    <div class="say" id="say">Tap <b>Talk to Shadow</b> and just talk, or hold it like a walkie-talkie. Say "that's all" when you're done.</div>
     <div class="controls">
       <button class="talk" id="talk">◉ Talk to Shadow</button>
       <button class="brief" id="briefBtn" hidden>▶ Morning briefing</button>
@@ -725,7 +730,7 @@ let micStream = null, micCtx = null, recorder = null, micLoop = null;
 let micAsk = null, micRetried = false;
 function getMic() { // first called straight from the Talk tap: iPhone only hands over the mic inside a tap
   if (micStream && micStream.getTracks().some((t) => t.readyState === 'live')) return Promise.resolve(micStream);
-  if (!micAsk) micAsk = navigator.mediaDevices.getUserMedia({ audio: true }).then((s) => { micStream = s; return s; }).finally(() => { micAsk = null; });
+  if (!micAsk) micAsk = navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }).catch(() => navigator.mediaDevices.getUserMedia({ audio: true })).then((s) => { micStream = s; return s; }).finally(() => { micAsk = null; });
   return micAsk;
 }
 function releaseMic() {
@@ -733,44 +738,56 @@ function releaseMic() {
   try { recorder && recorder.state !== 'inactive' && recorder.stop(); } catch { /* ok */ }
   if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }
 }
-async function listen() {
-  if (!convo) return;
+// Listening. Records you, works out when you've stopped talking, then ElevenLabs writes it down.
+// Tuned for talking from across the room: the noise floor keeps adapting (and ignores his own voice's echo),
+// the trigger is low, and anything recorded gets transcribed even if the level meter missed it.
+let emptyTries = 0, ptt = null;
+async function listen(opts = {}) {
+  const manual = Boolean(opts.manual);
+  if (!convo && !manual) return;
   const token = await plannerToken();
-  if (!token || !window.MediaRecorder || !navigator.mediaDevices) return listenPhone();
+  if (!token || !window.MediaRecorder || !navigator.mediaDevices) return manual ? null : listenPhone();
   let stream = null, micErr = null;
   for (let i = 0; i < 4 && !stream; i++) { // iPhone sometimes says "not ready" (InvalidStateError) while audio is switching: wait and retry
     try { stream = await getMic(); } catch (e) { if (!e || e.name !== 'InvalidStateError' || i === 3) { micErr = e; break; } await new Promise((r) => setTimeout(r, 500)); }
   }
-  if (!convo) return;
+  if (!convo && !manual) return;
   if (!stream) { const e = micErr;
     if (e && e.name === 'NotAllowedError' && !micRetried) { micRetried = true; voiceNote('Tap Talk to Shadow once more to switch the mic on.'); endConvo(); return; }
-    voiceNote(`Mic problem: ${e && e.name}. Using iPhone listening instead.`); listenPhone(); return;
+    voiceNote(`Mic problem: ${e && e.name}. Using iPhone listening instead.`); if (!manual) listenPhone(); return;
   }
-  if (!convo) return;
-  setMode('listening'); say.innerHTML = '<span style="color:var(--muted)">listening…</span>';
+  setMode('listening'); say.innerHTML = `<span style="color:var(--muted)">${manual ? 'recording… let go when you\'re done' : 'listening…'}</span>`;
   try { if (!micCtx) micCtx = new (window.AudioContext || window.webkitAudioContext)(); if (micCtx.state !== 'running') await micCtx.resume(); } catch { /* level meter optional */ }
   let an = null, src = null, buf = null;
   try { src = micCtx.createMediaStreamSource(stream); an = micCtx.createAnalyser(); an.fftSize = 1024; src.connect(an); buf = new Float32Array(an.fftSize); } catch { an = null; }
   const chunks = [];
   recorder = new MediaRecorder(stream);
   recorder.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
-  const t0 = Date.now(); let floor = 0, samples = 0, spoke = false, lastLoud = 0, stopped = false;
-  const stop = () => { if (stopped) return; stopped = true; clearInterval(micLoop); micLoop = null; try { recorder.stop(); } catch { finish(); } };
+  const t0 = Date.now(); let noise = null, above = 0, spoke = false, lastLoud = 0, stopped = false, peak = 0, loudSince = 0;
+  const lvl = document.getElementById('lvl'); lvl.hidden = false;
+  const stop = () => { if (stopped) return; stopped = true; clearInterval(micLoop); micLoop = null; lvl.hidden = true; try { recorder.stop(); } catch { finish(); } };
+  if (manual) ptt = { stop };
   recorder.onstop = () => finish();
   async function finish() {
     try { src && src.disconnect(); } catch { /* ok */ }
-    if (!convo) return;
-    if (!spoke && an) return handleHeard('');
+    ptt = null;
+    if (!convo && !manual) return;
+    const ms = Date.now() - t0;
+    if (ms < 700) { setMode('idle'); return manual ? null : handleHeard(''); }
     setMode('thinking'); say.innerHTML = '<span style="color:var(--muted)">…</span>';
     try {
       const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/mp4' });
       const r = await fetch(`${SHADOW_API.replace(/\/$/, '')}/shadow/stt`, { method: 'POST', headers: { 'Content-Type': blob.type, Authorization: `Bearer ${token}` }, body: blob });
       if (!r.ok) { let m = ''; try { m = (await r.json()).error || ''; } catch { /* none */ } throw new Error(`${r.status} ${m}`); }
-      const { text } = await r.json();
-      voiceNote('Hearing: ElevenLabs');
+      const text = String((await r.json()).text || '').replace(/\([^)]*\)/g, '').trim();   // drop "(background noise)" tags
+      voiceNote(spoke ? 'Hearing: ElevenLabs' : 'Hearing: ElevenLabs (you were quiet, try a bit louder)');
+      if (!text && !manual && emptyTries < 2) { emptyTries++; setMode('idle'); setTimeout(listen, 200); return; }  // heard nothing: keep listening
+      emptyTries = 0;
+      if (manual && !convo) return text ? handleTyped(text) : setMode('idle');
       handleHeard(text);
     } catch (e) {
       voiceNote(`Hearing failed: "${e.message}". Send this to Claude.`);
+      if (manual && !convo) { setMode('idle'); return; }
       handleHeard('');
     }
   }
@@ -781,14 +798,32 @@ async function listen() {
       an.getFloatTimeDomainData(buf);
       let sum = 0; for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
       const rms = Math.sqrt(sum / buf.length);
-      if (el < 400) { floor += rms; samples++; return; }            // learn the room's background noise
-      const thr = Math.max(0.012, (floor / Math.max(1, samples)) * 2.5);
-      if (rms > thr) { spoke = true; lastLoud = now; energy = Math.min(1, energy + rms * 6); }
-      if (spoke && now - lastLoud > 1300) return stop();          // you paused: that's the end of what you said
-      if (!spoke && el > 8000) return stop();                       // nothing said
-    } else if (el > 6000) { spoke = true; return stop(); }          // no level meter: fixed 6s window
-    if (el > 20000) stop();                                         // never more than 20s
+      if (noise === null) noise = rms;
+      const thr = Math.max(0.0035, noise * 2.0 + 0.0015);           // low trigger: hears you from across the room
+      if (rms < thr) noise = noise * 0.96 + rms * 0.04;             // keep learning the room while you're quiet
+      else if (!spoke) noise = Math.min(noise, noise * 0.995 + rms * 0.005);
+      above = rms > thr ? above + 1 : 0;
+      loudSince = rms > thr ? (loudSince || now) : 0;
+      if (loudSince && now - loudSince > 4000) noise += (rms - noise) * 0.03;   // a steady noise (TV, fan) isn't you talking
+      if (above >= 2) { spoke = true; lastLoud = now; }             // 2 frames in a row: a voice, not a click
+      else if (spoke && rms > thr * 0.75) lastLoud = now;          // quieter end of words still counts
+      peak = Math.max(peak * 0.9, rms);
+      lvl.firstElementChild.style.width = `${Math.min(100, (rms / (thr * 3)) * 100)}%`;
+      lvl.classList.toggle('hot', rms > thr);
+      if (rms > thr) energy = Math.min(1, energy + rms * 8);
+      if (manual) { if (el > 60000) stop(); return; }
+      if (el < 450) return;                                         // let his own echo die down first
+      if (spoke && now - lastLoud > 1500) return stop();            // you paused: that's the end of what you said
+      if (!spoke && el > 9000) return stop();                       // quiet for 9s: send it anyway, maybe the meter missed you
+    } else if (!manual && el > 6000) { spoke = true; return stop(); }
+    if (el > 25000) stop();                                         // never more than 25s
   }, 60);
+}
+// Typed or held-to-talk message outside a conversation
+async function handleTyped(text) {
+  say.innerHTML = `<span style="color:var(--muted)">“${text.replace(/</g, '&lt;')}”</span>`;
+  setMode('thinking');
+  try { speak(await ask(text, true), false); } catch (e) { voiceNote(`Brain offline: ${e.message}`); setMode('idle'); }
 }
 function listenPhone() { // fallback: iPhone's own speech recognition
   if (!convo) return;
@@ -837,7 +872,25 @@ function endConvo() {
   if (mode !== 'speaking') setMode('idle');
 }
 talk.textContent = '◉ Talk to Shadow';
-talk.onclick = () => (convo ? endConvo() : startConvo());
+// Tap = conversation. Press and hold = walkie-talkie: talk while holding, let go to send.
+let holdTimer = null, holding = false;
+talk.addEventListener('pointerdown', () => {
+  if (convo) return;
+  holding = false;
+  holdTimer = setTimeout(() => {
+    holding = true; unlockAudio();
+    if (navigator.mediaDevices && window.MediaRecorder) getMic().catch(() => {});
+    try { if (!micCtx) micCtx = new (window.AudioContext || window.webkitAudioContext)(); micCtx.resume(); } catch { /* ok */ }
+    talk.textContent = '● Recording… let go to send'; listen({ manual: true });
+  }, 350);
+});
+const release = () => {
+  clearTimeout(holdTimer);
+  if (holding) { setTimeout(() => { ptt && ptt.stop(); talk.textContent = '◉ Talk to Shadow'; }, 250); }
+};
+talk.addEventListener('pointerup', release); talk.addEventListener('pointercancel', release);
+talk.addEventListener('contextmenu', (e) => e.preventDefault());
+talk.onclick = () => { if (holding) { holding = false; return; } convo ? endConvo() : startConvo(); };
 
 // ── Typing to Shadow ──
 document.getElementById('typebar').addEventListener('submit', async (ev) => {
