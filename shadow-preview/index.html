@@ -146,26 +146,48 @@ function radiusAt(th, s, amp) {
     + amp * 0.035 * Math.sin(7 * th + s * 2.1 + 0.4)
     + amp * 0.02 * Math.sin(11 * th - s * 2.9));
 }
+// Hologram look: the shape is a cloud of red points laid out in scan rows, brightest
+// where a sphere would face you, with points shaking loose as it gets excited.
+const dust = []; // loose cyan particles drifting off the edge
 function drawShape(s, amp) {
   sg.clearRect(0, 0, W, H);
-  sg.beginPath();
-  for (let i = 0; i <= 160; i++) {
-    const th = (i / 160) * Math.PI * 2, r = radiusAt(th, s, amp);
-    const x = CX + Math.cos(th) * r, y = CY + Math.sin(th) * r;
-    i ? sg.lineTo(x, y) : sg.moveTo(x, y);
+  const rowGap = 7, colGap = 5, jit = 0.6 + energy * 2.5;
+  for (let y = CY - R * 1.45; y < CY + R * 1.45; y += rowGap) {
+    const rowShift = Math.sin(y * 0.05 + s * 3) * energy * 6; // rows sway a little while active
+    for (let x = CX - R * 1.45; x < CX + R * 1.45; x += colGap) {
+      const dx = x - CX, dy = y - CY, d = Math.hypot(dx, dy), th = Math.atan2(dy, dx);
+      const edge = radiusAt(th, s, amp);
+      if (d > edge) continue;
+      const z = Math.sqrt(Math.max(0, 1 - (d / edge) ** 2));            // sphere depth
+      const light = Math.max(0, (-dx * 0.45 - dy * 0.55) / edge + 0.55); // light from top left
+      const a = Math.min(1, 0.35 + z * 0.5 + light * 0.35);
+      // a few points near the rim flicker out, like a hologram losing signal
+      if (d > edge * 0.86 && Math.random() < 0.25 + energy * 0.3) continue;
+      const hot = z > 0.82 && Math.random() < 0.06 ? 1 : 0;
+      sg.fillStyle = hot ? `rgba(255,220,230,${a})` : `rgba(255,${18 + light * 45},${55 + light * 35},${a})`;
+      const sz = 1.8 + z * 1.8;
+      sg.fillRect(x + rowShift + (Math.random() - 0.5) * jit, y + (Math.random() - 0.5) * jit * 0.5, sz, sz);
+      // shed dust from the rim while active
+      if (d > edge * 0.85 && dy > -edge * 0.2 && Math.random() < 0.004 + energy * 0.03) dust.push({ x, y, vx: 0.8 + Math.random() * 2.2, vy: 0.4 + Math.random() * 1.4, life: 1, sz: 1.5 + Math.random() * 2.5 });
+    }
   }
-  sg.closePath();
-  const fill = sg.createRadialGradient(CX - R * 0.35, CY - R * 0.4, R * 0.05, CX, CY, R * 1.15);
-  fill.addColorStop(0, '#6d6d74'); fill.addColorStop(0.45, '#2b2b30'); fill.addColorStop(1, '#070708');
-  sg.fillStyle = fill; sg.fill();
-  sg.lineWidth = 3; sg.strokeStyle = 'rgba(190,190,200,.55)'; sg.stroke();
-  // faint inner bands, like a machined surface
-  sg.save(); sg.clip();
-  for (let k = 0; k < 6; k++) {
-    sg.strokeStyle = `rgba(255,255,255,${0.035 + k * 0.006})`; sg.lineWidth = 2;
-    sg.beginPath(); sg.ellipse(CX, CY + R * 0.15, R * (0.3 + k * 0.13), R * (0.1 + k * 0.05), 0, 0, Math.PI * 2); sg.stroke();
+  // dust drifts away and fades, cyan like the reference
+  for (let i = dust.length - 1; i >= 0; i--) {
+    const p = dust[i];
+    p.x += p.vx; p.y += p.vy; p.vy += 0.02; p.life -= 0.012;
+    if (p.life <= 0) { dust.splice(i, 1); continue; }
+    sg.fillStyle = `rgba(${Math.random() < 0.5 ? '70,220,255' : '150,240,255'},${Math.min(1, p.life * 1.1)})`;
+    sg.fillRect(p.x, p.y, p.sz, p.sz);
   }
-  sg.restore();
+  if (dust.length > 900) dust.splice(0, dust.length - 900);
+  // vertical light streaks falling through the figure
+  const beams = 4 + Math.floor(energy * 6);
+  for (let i = 0; i < beams; i++) {
+    const bx = CX - R + ((i * 97 + s * 40 * (i % 2 ? 1 : -1)) % (R * 2) + R * 2) % (R * 2);
+    const grd = sg.createLinearGradient(0, CY - R * 1.6, 0, CY + R * 1.2);
+    grd.addColorStop(0, 'rgba(200,230,255,0)'); grd.addColorStop(0.35, `rgba(200,230,255,${0.10 + energy * 0.18})`); grd.addColorStop(1, 'rgba(200,230,255,0)');
+    sg.fillStyle = grd; sg.fillRect(bx, CY - R * 1.6, 1.5 + (i % 3), R * 2.8);
+  }
 }
 function tinted(color) {
   tg.globalCompositeOperation = 'source-over'; tg.clearRect(0, 0, W, H); tg.drawImage(src, 0, 0);
@@ -188,10 +210,10 @@ function frame(t) {
 
   // compose: red/cyan copies pulled apart, grey shape on top
   bg.clearRect(0, 0, W, H);
-  const split = gl * 34;
+  const split = gl * 18;
   if (split > 1) {
     bg.globalCompositeOperation = 'screen';
-    bg.globalAlpha = 0.9; bg.drawImage(tinted('#00e5ff'), -split, rnd(-2, 2) * gl);
+    bg.globalAlpha = 0.55; bg.drawImage(tinted('#00e5ff'), -split, rnd(-2, 2) * gl);
     bg.drawImage(tinted('#ff2a3a'), split, rnd(-2, 2) * gl);
     bg.globalAlpha = 1; bg.globalCompositeOperation = 'source-over';
   }
@@ -200,7 +222,7 @@ function frame(t) {
   g.clearRect(0, 0, W, H);
   // soft grey glow behind
   const halo = g.createRadialGradient(CX, CY, R * 0.8, CX, CY, R * 1.9);
-  halo.addColorStop(0, `rgba(160,160,175,${0.10 + energy * 0.12})`); halo.addColorStop(1, 'rgba(0,0,0,0)');
+  halo.addColorStop(0, `rgba(255,30,70,${0.05 + energy * 0.1})`); halo.addColorStop(1, 'rgba(0,0,0,0)');
   g.fillStyle = halo; g.fillRect(0, 0, W, H);
   g.drawImage(buf, 0, 0);
 
@@ -224,7 +246,7 @@ function frame(t) {
     const blocks = Math.floor(gl * 18);
     for (let i = 0; i < blocks; i++) {
       const th = rnd(0, Math.PI * 2), r = radiusAt(th, s, amp) * rnd(0.9, 1.25);
-      g.fillStyle = ['#0b0b0d', '#3a3a40', '#00e5ff', '#ff2a3a', '#d8d8de'][Math.floor(rnd(0, 5))];
+      g.fillStyle = ['#ff2a55', '#5ae6ff', '#ffffff', '#ff2a3a', '#9ff0ff'][Math.floor(rnd(0, 5))];
       g.globalAlpha = rnd(0.5, 1);
       g.fillRect(CX + Math.cos(th) * r + rnd(-30, 30) * gl, CY + Math.sin(th) * r, rnd(4, 26) * (0.5 + gl), rnd(2, 8));
       g.globalAlpha = 1;
