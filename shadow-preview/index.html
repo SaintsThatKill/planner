@@ -329,7 +329,7 @@ function listen() {
     energy = Math.min(1, energy + 0.5);
     say.innerHTML = `<span style="color:var(--muted)">${(finalText + interimText).trim() || '…'}</span>`;
     clearTimeout(pauseTimer);
-    pauseTimer = setTimeout(stopNow, 1200); // you paused: treat that as the end of what you said
+    pauseTimer = setTimeout(stopNow, 1700); // you paused: treat that as the end of what you said
   };
   rec.onend = () => finish();
   rec.onerror = (e) => {
