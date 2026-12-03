@@ -760,8 +760,9 @@ function renderLibrary() {
   const list = LIB.designs.filter((d) => (libGroup === 'All' || d.group === libGroup) && words.every((w) => `${d.name} ${d.group} ${d.parts.map((p) => p.name).join(' ')}`.toLowerCase().includes(w)));
   $('libList').innerHTML = list.slice(0, 40).map((d) => {
     const p0 = d.parts[0], dp = defaultPick(d.parts), use = d.parts.filter((_, i) => dp[i]);
-    const g20 = use.reduce((s, p) => s + p.est['20'].g, 0), m20 = use.reduce((s, p) => s + p.est['20'].min, 0) - (use.length - 1) * A1.prepMin;
-    return `<div class="lib" data-lid="${d.id}"><div class="hd"><img src="${p0.thumb}" alt="" loading="lazy"><span><b>${esc(d.name)}</b><small>${esc(d.group)} · ${d.parts.length} part${d.parts.length > 1 ? 's' : ''} · ~${g20.toFixed(0)} g · ${hm(m20 / 60)} · ${money(printCost(g20, m20 / 60, 'PLA').total)} at 20%</small></span></div>
+    let g20 = use.reduce((s, p) => s + p.est['20'].g, 0), m20 = use.reduce((s, p) => s + p.est['20'].min, 0) - (use.length - 1) * A1.prepMin;
+    const mt = (settings.bizLibMatch || {})[d.id]; if (mt?.rawG && mt?.rawH) { g20 *= mt.g / mt.rawG; m20 *= mt.h / mt.rawH; }
+    return `<div class="lib" data-lid="${d.id}"><div class="hd"><img src="${p0.thumb}" alt="" loading="lazy"><span><b>${esc(d.name)}</b><small>${esc(d.group)} · ${d.parts.length} part${d.parts.length > 1 ? 's' : ''} · ~${g20.toFixed(0)} g · ${hm(m20 / 60)} · ${money(printCost(g20, m20 / 60, 'PLA').total)} at 20%${mt?.from === 'bambu slicer' ? ' · 🎯 Bambu' : mt ? ' · ✓ matched' : ''}</small></span></div>
       <div class="body" hidden></div></div>`;
   }).join('') + (list.length > 40 ? `<div class="t">${list.length - 40} more. Search to narrow it down.</div>` : '') || '<div class="t">Nothing matches. New designs show up after the next library scan.</div>';
 }
@@ -795,12 +796,35 @@ function libBody(d, box) {
     <div class="tot">${sel.length ? `${tot.g.toFixed(1)} g · ${hm(tot.h)} · ${money(c.total)} to print` : 'Pick at least one part'}</div>
     ${sel.length ? `<div class="t">${money(c.mat)} filament + ${money(c.mach)} printer time · a plate fits ~${plate} sets</div>` : ''}
     ${threads.length ? `<div class="t">${threads.map(esc).join('<br>')}</div>` : ''}
-    <div class="t" style="margin-top:6px">${mt ? `✓ Matched to Bambu on ${esc(mt.at || '')} (${mt.g} g · ${hm(mt.h)} for that set).` : 'Off from Bambu? Slice the same parts there and enter its total:'}</div>
+    <div class="t" style="margin-top:6px">${mt ? `✓ ${mt.from === 'bambu slicer' ? 'Sliced in Bambu Studio' : 'Matched to Bambu'} on ${esc(mt.at || '')} (${mt.g} g · ${hm(mt.h)} for that set).` : 'Off from Bambu? Slice the same parts there and enter its total:'}</div>
     <div class="opts"><input data-mg placeholder="Bambu grams" inputmode="decimal" style="width:110px"><input data-mt placeholder="time e.g. 1h16m" style="width:130px"><button class="ghost" data-lmatch="1">${mt ? 'Re-match' : 'Match'}</button>${mt ? '<button class="ghost" data-lunmatch="1">Clear</button>' : ''}</div>
+    <div class="opts"><button data-lbambu="1">🎯 Bambu exact numbers</button><input type="file" data-lfile multiple accept=".stl,.3mf,.obj" hidden><span class="t" data-lbst>Pick this design's STL files and Bambu Studio slices them for real.</span></div>
     <div class="btns" style="margin-top:6px"><button class="primary" data-lquote="1">Quote this</button><button data-lsave="1">Save to my models</button><button data-lpath="1">Copy file location</button></div>
     <div class="path">${d.parts.filter((_, i) => st.pick[i]).map((p) => esc(p.path)).join('<br>')}</div>`;
   box._tot = { ...tot, raw, sel, st };
 }
+// Whole library at once: pick the SPS STL folder on the Mac; each design's usual parts get sliced in Bambu Studio
+let libRun = null;
+$('libAllBambu').onclick = () => { if (libRun) { libRun.stop = true; $('libAllBambu').textContent = 'Stopping…'; return; } $('libDir').click(); };
+$('libDir').onchange = async (e) => {
+  const all = [...e.target.files].filter((f) => /\.(stl|obj|3mf)$/i.test(f.name)); e.target.value = '';
+  if (!all.length || !LIB) return;
+  const key = (s) => s.toLowerCase().replace(/^.*?sps stl\//, '');
+  const byPath = new Map(all.map((f) => [key(f.webkitRelativePath || f.name), f]));
+  const done = settings.bizLibMatch || {};
+  const todo = LIB.designs.filter((d) => !(done[d.id]?.from === 'bambu slicer'));
+  libRun = { stop: false }; $('libAllBambu').textContent = '■ Stop';
+  let ok = 0, miss = 0, fail = 0;
+  for (let i = 0; i < todo.length && !libRun.stop; i++) {
+    const d = todo[i], st = { inf: '20', sup: false, mat: 'PLA', pick: defaultPick(d.parts) };
+    const files = d.parts.filter((_, k) => st.pick[k]).map((p) => byPath.get(key(p.path))).filter(Boolean);
+    if (!files.length) { miss++; continue; }
+    try { await bambuLib(d, files, st, (t) => { $('libAllSt').textContent = `${i + 1}/${todo.length} · ${d.name}: ${t}`; }); ok++; }
+    catch (err) { fail++; if (/not set up|unreachable|slicer/i.test(err.message) && fail > 2) { $('libAllSt').textContent = `Stopped: ${err.message}`; break; } }
+  }
+  $('libAllSt').textContent = `Done: ${ok} designs sliced in Bambu Studio${miss ? `, ${miss} not found in that folder` : ''}${fail ? `, ${fail} failed` : ''}. You can run it again to pick up the rest.`;
+  libRun = null; $('libAllBambu').textContent = '🎯 Check my whole library with Bambu (on the Mac)'; renderLibrary();
+};
 $('libQ').addEventListener('input', () => { clearTimeout(renderLibrary.t); renderLibrary.t = setTimeout(renderLibrary, 150); });
 $('libGroups').addEventListener('click', (e) => { const b = e.target.closest('[data-lg]'); if (!b) return; libGroup = b.dataset.lg; $('libGroups').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); renderLibrary(); });
 $('libList').addEventListener('click', async (e) => {
@@ -824,10 +848,38 @@ $('libList').addEventListener('click', async (e) => {
     libBody(d, box); return;
   }
   if (e.target.closest('[data-lunmatch]')) { const m = { ...(settings.bizLibMatch || {}) }; delete m[d.id]; await saveSettings({ bizLibMatch: m }); libBody(d, box); return; }
+  if (e.target.closest('[data-lbambu]')) { box.querySelector('[data-lfile]').click(); return; }
   if (e.target.closest('[data-lpath]')) copyText(t.sel.map((p) => p.path).join('\n'), 'File location copied (Downloads › SPS STL on your Mac).');
 });
-$('libList').addEventListener('change', (e) => {
+// Real Bambu Studio numbers for a library design: upload its STLs, slice on the server, remember the result
+async function bambuLib(d, files, st, say) {
+  // tick the parts whose files were picked, so the numbers line up
+  const names = files.map((f) => f.name.toLowerCase());
+  const hit = d.parts.map((p) => names.includes(p.file.toLowerCase()));
+  if (hit.some(Boolean)) st.pick = hit;
+  const sel = d.parts.filter((_, i) => st.pick[i]);
+  const raw = sel.reduce((a2, p) => { const n = partNums(p, st.inf, st.sup); return { g: a2.g + n.g, h: a2.h + n.h }; }, { g: 0, h: 0 });
+  if (sel.length > 1) { const lay = sel.map((p) => p.layers || Math.round(p.size[2] / 0.2)); raw.h = Math.max(0.05, raw.h - ((sel.length - 1) * A1.prepMin) / 60 - ((lay.reduce((s, x) => s + x, 0) - Math.max(...lay)) * A1.lapseS) / 3600); }
+  const paths = [];
+  try {
+    for (let i = 0; i < files.length; i++) { say(`Uploading ${i + 1}/${files.length}…`); paths.push(await putFile(`slice/lib-${Math.random().toString(36).slice(2, 7)}-${safeName(files[i].name)}`, files[i])); }
+    say('Bambu Studio is slicing… (10-90 s)');
+    const j = await studioCall('/shadow/slice', { paths, opts: { infill: +st.inf, walls: 2, layer: 0.2, supports: st.sup ? 'slim' : 'none', pattern: 'triangles' } });
+    const m = { g: +j.grams.toFixed(2), h: +(j.seconds / 3600).toFixed(3), rawG: raw.g, rawH: raw.h, at: today(), from: 'bambu slicer', inf: st.inf, sup: st.sup };
+    settings.bizLibMatch = { ...(settings.bizLibMatch || {}), [d.id]: m };
+    await saveSettings({ bizLibMatch: settings.bizLibMatch });
+    return m;
+  } finally { dropFiles(paths); }
+}
+$('libList').addEventListener('change', async (e) => {
   const box = e.target.closest('.lib'); if (!box || !box._st) return; const d = LIB.designs.find((x) => x.id === box.dataset.lid);
+  if (e.target.matches('[data-lfile]')) {
+    const files = [...e.target.files]; e.target.value = ''; if (!files.length) return;
+    const st = box.querySelector('[data-lbst]'), b = box.querySelector('[data-lbambu]'); b.disabled = true;
+    try { const m = await bambuLib(d, files, box._st, (t) => { st.textContent = t; }); libBody(d, box); box.querySelector('[data-lbst]').textContent = `Bambu Studio: ${m.g} g · ${hm(m.h)}. Saved for this design.`; }
+    catch (err) { st.textContent = `Didn't work: ${err.message}`; b.disabled = false; }
+    return;
+  }
   if (e.target.dataset.pick !== undefined) box._st.pick[+e.target.dataset.pick] = e.target.checked;
   if (e.target.dataset.opt === 'inf') box._st.inf = e.target.value;
   if (e.target.dataset.opt === 'mat') box._st.mat = e.target.value;
