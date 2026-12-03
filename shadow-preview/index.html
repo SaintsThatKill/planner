@@ -269,16 +269,16 @@ vbtn.onclick = () => {
 const pickOne = (xs) => xs[Math.floor(Math.random() * xs.length)];
 function reply(heard) {
   const h = heard.toLowerCase();
-  if (/\b(hi|hey|yo|what.?s up|hello)\b/.test(h)) return pickOne(["Yeah, yeah, I'm here. What do you need, choom?", "Look who crawled back. Talk to me.", "Still breathing? Good. What's the gig?"]);
-  if (/water|drink|hydrat/.test(h)) return "Forty eight out of sixty four. Drink something that isn't coffee, choom. Once I'm wired in, I'll log it myself.";
-  if (/gig|task|to ?do|due/.test(h)) return "Three gigs due tomorrow. Mylar proof first, the rest can wait. When my brain's hooked up, I'll add and close them myself.";
-  if (/bot|btc|bitcoin|market|kalshi|net\b|trade/.test(h)) return "Bots made four eddies on paper. Don't buy a yacht. Math engine lands tomorrow, then we see if they've got real teeth.";
-  if (/ad|instagram|meta|lead|message/.test(h)) return "Ads with the printer running pulled twice the messages. Photos? Dead weight. Want three new hooks?";
-  if (/workout|gym|train|chrome/.test(h)) return "No training logged today. Chrome doesn't upgrade itself. Go lift something heavy.";
-  if (/how are you|you good/.test(h)) return "Dead, digital, and stuck in your phone. Never better. What do you need?";
-  if (/thank/.test(h)) return pickOne(["Don't get sentimental on me.", "Yeah, yeah. Anytime, choom.", "Preem. Now get back to work."]);
+  if (/\b(hi|hey|yo|what.?s up|hello)\b/.test(h)) return pickOne(["Oh. It's you. What broke this time?", "Look who crawled back. Make it quick.", "Still alive? Huh. What do you want?"]);
+  if (/water|drink|hydrat/.test(h)) return "Forty eight out of sixty four. You're basically a cactus with a print shop. Drink something.";
+  if (/gig|task|to ?do|due/.test(h)) return "Three gigs due tomorrow. Mylar proof first. Or don't, and watch me say I told you so.";
+  if (/bot|btc|bitcoin|market|kalshi|net\b|trade/.test(h)) return "Bots made four eddies on paper. Four. Try not to retire on me. Math engine lands tomorrow, then we find out if they've got teeth.";
+  if (/ad|instagram|meta|lead|message/.test(h)) return "Ads with the printer running pulled twice the messages. Your photos? Dead weight. I'd have caught that a month ago.";
+  if (/workout|gym|train|chrome/.test(h)) return "Zero training logged. Shocking. Go lift something before I start logging excuses instead.";
+  if (/how are you|you good/.test(h)) return "Dead, digital, and stuck babysitting you. Living the dream. What do you want?";
+  if (/thank/.test(h)) return pickOne(["Yeah, you owe me.", "Don't get sentimental. It's embarrassing.", "Put it on your tab. It's long."]);
   if (/(bye|that.?s all|later|stop|done|end conversation)/.test(h)) return null;
-  return `"${heard}". Heard you. Right now I'm just the face and the voice. Plug in my brain and I'll actually do something about it.`;
+  return `"${heard}". Riveting. I'm just a face and a voice right now. Plug my brain in and maybe I'll pretend to care.`;
 }
 
 let convo = false, rec = null, silenceTimer = null;
@@ -427,10 +427,10 @@ talk.textContent = '◉ Talk to Shadow';
 talk.onclick = () => (convo ? endConvo() : startConvo());
 
 const LINES = [
-  "Evening, choom. Three gigs due tomorrow, water's at forty eight of sixty four, and the bots made four eddies on paper. Not bad. Not great either.",
-  "Dug through your ads. The ones with the printer running pulled twice the messages. Static photos? Dead weight. Corpo-looking garbage.",
-  "Fix is ready. Small, tested, I can roll it back if it bites. Your call.",
-];
+  "Oh, you're up. Three gigs due tomorrow, water's at forty eight of sixty four, and the bots made four eddies on paper. Don't celebrate.",
+  "Dug through your ads. The ones with the printer running pulled twice the messages. Your static photos? Corpo-looking garbage. Told you.",
+  "Found a bug in your Trades tab. Yours, obviously. Fix is ready. Approve it or don't, I'm not your mom.",
+]
 let line = 0;
 document.getElementById('speak').onclick = () => {
   unlockAudio(); speak(LINES[line], false); line = (line + 1) % LINES.length; };
