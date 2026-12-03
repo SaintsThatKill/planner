@@ -95,6 +95,15 @@
   .state { font: .8rem var(--mono); letter-spacing: .25em; color: var(--cyan); text-transform: uppercase; height: 1.2em; }
   .say { max-width: 560px; height: 5.4em; overflow: hidden; text-align: center; margin: 6px auto 10px; color: var(--text); font-size: 1.02rem; line-height: 1.35; }
   .say b { color: var(--cyan); font-weight: inherit; }
+  .steps { max-width: 560px; margin: 0 auto 4px; padding: 6px 10px; font: .74rem var(--mono); color: var(--muted); border-left: 2px solid var(--cyan); background: rgba(0,0,0,.25); text-align: left; }
+  .steps .st { display: flex; gap: 8px; align-items: baseline; line-height: 1.45; animation: stepIn .25s ease-out; }
+  .steps .st i { font-style: normal; color: var(--cyan); width: 1em; flex: none; text-align: center; }
+  .steps .st.ok i { color: #3fd28a; } .steps .st.fail i, .steps .st.fail { color: #ff3a46; }
+  .steps .st.cur span::after { content: '▍'; margin-left: 2px; animation: blinkc 1s steps(2) infinite; color: var(--cyan); }
+  .steps.done:not(.open) .st:not(:last-child) { display: none; }
+  .steps.done:not(.open)::before { content: '▸ steps · tap'; float: right; opacity: .6; }
+  @keyframes stepIn { from { opacity: 0; transform: translateX(-6px); } }
+  @keyframes blinkc { 50% { opacity: 0; } }
   .heardrow { display: flex; flex-direction: column; align-items: center; gap: 4px; margin: 2px auto 6px; max-width: 560px; }
   .odr { background: transparent; border: 1px solid var(--line, #333); color: var(--muted); border-radius: 999px; padding: 4px 12px; font: inherit; font-size: .78rem; }
   .odr.on { color: var(--cyan); border-color: var(--cyan); }
@@ -205,6 +214,7 @@
     <canvas id="orb" width="760" height="900" aria-label="Shadow's orb"></canvas>
     <div class="state" id="state">idle</div>
     <div class="lvl" id="lvl" hidden><i></i></div>
+    <div class="steps" id="steps" hidden title="What Shadow did. Tap to show or hide."></div>
     <div class="say" id="say">Tap <b>Talk to Shadow</b> and just talk, or hold it like a walkie-talkie. Say "that's all" when you're done.</div>
     <div class="controls">
       <button class="talk" id="talk">◉ Talk to Shadow</button>
@@ -715,6 +725,20 @@ document.getElementById('vlogin').addEventListener('submit', async (ev) => {
   } catch (e) { voiceNote(`Sign-in: ${e.message}`); }
 });
 (async () => { if (!(await plannerToken())) { document.getElementById('vlogin').hidden = false; } })();
+// ── What he's doing right now, shown live under his caption ──
+const STEP_ICON = { read: '◇', think: '…', search: '⌕', do: '▸', ok: '✓', fail: '✗' };
+function stepsEl() { return document.getElementById('steps'); }
+function stepsClear() { const el = stepsEl(); if (!el) return; el.innerHTML = ''; el.hidden = false; el.classList.remove('done'); }
+function stepAdd(text, kind = 'do') {
+  const el = stepsEl(); if (!el) return;
+  el.querySelectorAll('.cur').forEach((x) => x.classList.remove('cur'));
+  const row = document.createElement('div'); row.className = `st ${kind} cur`;
+  row.innerHTML = `<i>${STEP_ICON[kind] || '▸'}</i><span></span>`; row.querySelector('span').textContent = String(text || '').replace(/^✓ |^✗ /, '');
+  el.appendChild(row); while (el.children.length > 7) el.firstChild.remove();
+  glitch = Math.max(glitch, 0.35); energy = Math.min(1, energy + 0.25);
+}
+function stepsDone() { const el = stepsEl(); if (!el) return; el.querySelectorAll('.cur').forEach((x) => x.classList.remove('cur')); el.classList.add('done'); }
+document.getElementById('steps')?.addEventListener('click', () => stepsEl().classList.toggle('open'));
 function voiceNote(t) { const n = document.getElementById('vstat'); if (n) n.textContent = t; }
 
 // ── Hands-free conversation: listens, answers, listens again until you say you're done ──
@@ -725,11 +749,22 @@ const BYE = /^(bye|later|that.?s all|that.?s it|i.?m done|stop|end( the)? conver
 async function ask(text, voice, image = null) {
   const token = await plannerToken();
   if (!token) { document.getElementById('vlogin').hidden = false; throw new Error('Sign in first'); }
-  const r = await fetch(`${SHADOW_API.replace(/\/$/, '')}/shadow/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ text, voice, ...(image ? { image } : {}) }) });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || `server ${r.status}`);
+  stepsClear();
+  const r = await fetch(`${SHADOW_API.replace(/\/$/, '')}/shadow/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ text, voice, stream: true, ...(image ? { image } : {}) }) });
+  if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || `server ${r.status}`); }
+  // Live steps: the server sends one line per thing he does, then the reply
+  let reply = null, err = null, buf = '';
+  const take = (line) => { if (!line.trim()) return; let o; try { o = JSON.parse(line); } catch { return; }
+    if (o.type === 'step') stepAdd(o.text, o.kind); else if (o.type === 'done') reply = o.reply; else if (o.type === 'error') err = o.error; else if (o.reply) reply = o.reply; };
+  if (r.body && r.body.getReader) {
+    const rd = r.body.getReader(), dec = new TextDecoder();
+    for (;;) { const { value, done } = await rd.read(); if (done) break; buf += dec.decode(value, { stream: true }); const lines = buf.split('\n'); buf = lines.pop(); lines.forEach(take); }
+  } else buf = await r.text();
+  buf.split('\n').forEach(take);
+  stepsDone();
+  if (err) throw new Error(err);
   setTimeout(loadFeed, 400);
-  return j.reply;
+  return reply || 'Done.';
 }
 async function handleHeard(heard) {
   if (!convo) return;

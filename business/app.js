@@ -637,7 +637,13 @@ async function addStyleFiles(files, kind) {
 $('styleModels').addEventListener('change', (e) => { const fs = [...e.target.files]; e.target.value = ''; addStyleFiles(fs, 'model'); });
 $('stylePhotos').addEventListener('change', (e) => { const fs = [...e.target.files]; e.target.value = ''; addStyleFiles(fs, 'photo'); });
 $('styleRefs').addEventListener('click', async (e) => { const b = e.target.closest('[data-sdel]'); if (!b) return; if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = '?'; return; } await delItem(b.dataset.sdel); loadStyle(); });
-$('styleOut').addEventListener('click', async (e) => { if (e.target.id !== 'styleSave') return; await saveSettings({ bizStyle: { ...settings.bizStyle, profile: $('styleText').value.trim(), edited: true } }); note('Saved. New ideas will follow it.'); });
+$('styleOut').addEventListener('click', async (e) => {
+  const b = e.target.closest('#styleSave'); if (!b) return;
+  b.disabled = true; b.textContent = 'Saving…';
+  try { await saveSettings({ bizStyle: { ...(settings.bizStyle || {}), profile: $('styleText').value.trim(), edited: true } }); b.textContent = 'Saved ✓ New ideas will follow it'; }
+  catch (err) { b.textContent = `Didn't save: ${err.message}. Tap to retry`; }
+  finally { b.disabled = false; setTimeout(() => { if (b.isConnected) b.textContent = 'Save my edits'; }, 4000); }
+});
 async function studioCall(path, body) {
   const token = await plannerToken(); if (!token) throw new Error('Sign in first');
   const r = await fetch(`${API}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body || {}) });
