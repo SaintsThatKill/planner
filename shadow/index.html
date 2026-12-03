@@ -607,6 +607,7 @@ const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAA
 function unlockAudio() { // runs inside a tap
   try {
     if (!player) { player = new Audio(); player.playsInline = true; player.preload = 'auto'; }
+    if ('speechSynthesis' in window && !window.__ttsUnlocked) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); window.__ttsUnlocked = true; }
     if (!unlocked) {
       player.src = SILENT; player.play().then(() => { unlocked = true; }).catch(() => {});
     }
@@ -651,12 +652,15 @@ async function speak(text, thenListen = true) {
   }
   const token = await plannerToken();
   if (me !== speakSeq) return;
+  if (localStorage.getItem('shadow-voice-out') === new Date().toLocaleDateString('en-CA')) return speakLocal(text, thenListen);   // ElevenLabs credits ran out today
   if (!token) { voiceNote('Phone voice for now: sign in below to use Johnny V2.'); document.getElementById('vlogin').hidden = false; return speakLocal(text, thenListen); }
   setMode('thinking');
   try {
     if (!player) unlockAudio();
     const r = await fetch(`${SHADOW_API.replace(/\/$/, '')}/shadow/tts`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ text }) });
-    if (!r.ok) { let m = ''; try { m = (await r.json()).error || ''; } catch { /* no body */ } throw new Error(`voice ${r.status} ${m}`); }
+    if (!r.ok) { let m = ''; try { m = (await r.json()).error || ''; } catch { /* no body */ }
+      if (r.status === 402) { localStorage.setItem('shadow-voice-out', new Date().toLocaleDateString('en-CA')); voiceNote('Johnny V2 is out of ElevenLabs credits. Using the phone voice.'); return speakLocal(text, thenListen); }
+      throw new Error(`voice ${r.status} ${m}`); }
     const bytes = await r.arrayBuffer();
     if (me !== speakSeq) return;
     env = await loudness(bytes.slice(0));
