@@ -188,6 +188,11 @@
     </div>
 
     <div class="card wide">
+      <h2>Reminders <span>say "remind me to…"</span></h2>
+      <div id="reminders"><div class="t">None yet. Try: "remind me to do 100 push-ups every morning".</div></div>
+    </div>
+
+    <div class="card wide">
       <h2>Apps at a glance <span id="glanceAt"></span></h2>
       <div class="apps" id="glance">
         <div class="app"><b>Gigs</b><span class="v">—</span><div class="s">loading</div></div>
@@ -740,7 +745,7 @@ document.getElementById('typebar').addEventListener('submit', async (ev) => {
 
 // ── Dashboard: activity, approvals, apps at a glance, scorecard ──
 const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const TAGS = { GIGS: 'tb', GRUB: 'tg', CHROME: 'tg', NET: 'tn', FIX: 'tr', MEMORY: 'tn' };
+const TAGS = { GIGS: 'tb', GRUB: 'tg', CHROME: 'tg', NET: 'tn', FIX: 'tr', MEMORY: 'tn', REMIND: 'tr' };
 const when = (iso) => {
   const d = new Date(iso), now = new Date();
   const t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(' AM', 'a').replace(' PM', 'p');
@@ -765,6 +770,11 @@ async function loadFeed() {
     document.getElementById('approvals').innerHTML = f.approvals.length
       ? f.approvals.map((a) => `<div class="appr"><span>${esc(a.title)}${a.detail ? `<div class="d">${esc(a.detail)}</div>` : ''}</span><span style="display:flex;gap:6px"><button class="yes" data-id="${a.id}" data-d="approve">Approve</button><button class="no" data-id="${a.id}" data-d="decline">No</button></span></div>`).join('')
       : '<div class="t">Nothing waiting.</div>';
+    const rem = snap.reminders || [];
+    const t12 = (hm) => { const [h, m] = hm.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+    document.getElementById('reminders').innerHTML = rem.length
+      ? rem.map((r) => `<div class="row"><span class="t">${t12(r.time)}</span><span>${esc(r.text)} <span class="t">· ${r.repeat === 'once' ? esc(r.date || 'once') : r.repeat}</span></span></div>`).join('')
+      : '<div class="t">None yet. Try: "remind me to do 100 push-ups every morning".</div>';
     const gl = document.getElementById('glance');
     const due = snap.gigs.dueSoon.filter((g) => g.date && g.date <= snap.today).length, late = snap.gigs.dueSoon.filter((g) => g.overdue).length;
     tile(gl, 0, `${snap.gigs.open} open`, `${due} due today${late ? ` · ${late} late` : ''} · ${snap.gigs.doneToday} done`, late ? 'warn' : 'ok');
