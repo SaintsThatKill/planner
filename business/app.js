@@ -66,7 +66,7 @@ $('login').addEventListener('submit', async (e) => {
 });
 
 // ── Tabs ──
-const TABS = ['quote', 'models', 'supplies', 'proofs', 'ideas'];
+const TABS = ['quote', 'library', 'models', 'supplies', 'proofs', 'ideas'];
 function show(tab) {
   for (const t of TABS) { $(`tab-${t}`).hidden = t !== tab; document.querySelector(`[data-tab="${t}"]`).classList.toggle('active', t === tab); }
   try { localStorage.setItem('biz-tab', tab); } catch { /* fine */ }
@@ -563,11 +563,11 @@ function renderLibrary() {
   if (!LIB) return;
   const q = $('libQ').value.trim().toLowerCase(), words = q.split(/\s+/).filter(Boolean);
   const list = LIB.designs.filter((d) => (libGroup === 'All' || d.group === libGroup) && words.every((w) => `${d.name} ${d.group} ${d.parts.map((p) => p.name).join(' ')}`.toLowerCase().includes(w)));
-  $('libList').innerHTML = list.slice(0, 60).map((d) => {
+  $('libList').innerHTML = list.slice(0, 40).map((d) => {
     const p0 = d.parts[0], g20 = d.parts.reduce((s, p) => s + p.est['20'].g, 0), m20 = d.parts.reduce((s, p) => s + p.est['20'].min, 0);
     return `<div class="lib" data-lid="${d.id}"><div class="hd"><img src="${p0.thumb}" alt="" loading="lazy"><span><b>${esc(d.name)}</b><small>${esc(d.group)} · ${d.parts.length} part${d.parts.length > 1 ? 's' : ''} · ~${g20.toFixed(0)} g · ${hm(m20 / 60)} · ${money(printCost(g20, m20 / 60, 'PLA').total)} at 20%</small></span></div>
       <div class="body" hidden></div></div>`;
-  }).join('') + (list.length > 60 ? `<div class="t">${list.length - 60} more. Search to narrow it down.</div>` : '') || '<div class="t">Nothing matches. New designs show up after the next library scan.</div>';
+  }).join('') + (list.length > 40 ? `<div class="t">${list.length - 40} more. Search to narrow it down.</div>` : '') || '<div class="t">Nothing matches. New designs show up after the next library scan.</div>';
 }
 function libBody(d, box) {
   const st = box._st || (box._st = { inf: '20', sup: false, mat: 'PLA', pick: d.parts.map(() => true) });
@@ -747,18 +747,29 @@ $('learnStyle').onclick = async () => {
 };
 // ── Flavor names for Mylar drops ──
 let fnNames = [], fnKept = [];
-async function loadFlavors() { fnKept = await items('flavor_names'); renderFlavors(); }
+async function loadFlavors() { fnKept = await items('flavor_names'); if (settings.bizFlavorExamples?.length && !$('fnEx').value) $('fnEx').value = settings.bizFlavorExamples.join('\n'); renderFlavors(); }
 function renderFlavors() {
   const kept = new Set(fnKept.map((k) => k.name.toLowerCase()));
   $('fnList').innerHTML = fnNames.map((n, i) => `<div class="fn"><span><b>${esc(n.name)}</b><small>${esc([n.combo, n.note].filter(Boolean).join(' · '))}</small></span><span style="display:flex;gap:6px"><button data-fcopy="${i}">⧉</button><button class="${kept.has(n.name.toLowerCase()) ? 'on' : ''}" data-fkeep="${i}">${kept.has(n.name.toLowerCase()) ? '★' : '☆'}</button></span></div>`).join('');
   $('fnSaved').innerHTML = fnKept.length ? `<div class="h3" style="margin-top:12px">Kept (${fnKept.length})</div>${fnKept.map((k) => `<div class="fn"><span><b>${esc(k.name)}</b><small>${esc(k.combo || '')}</small></span><span style="display:flex;gap:6px"><button data-fcopyk="${k.id}">⧉</button><button data-funkeep="${k.id}">✕</button></span></div>`).join('')}
     <button id="fnCopyAll" style="margin-top:8px">Copy all kept names</button>` : '';
 }
+// Your own names teach him your taste (saved in settings, sent with every batch)
+const fnExamples = () => $('fnEx').value.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean).slice(0, 60);
+$('fnExSave').onclick = async () => { const b = $('fnExSave'); try { await saveSettings({ bizFlavorExamples: fnExamples() }); b.textContent = `Saved ✓ (${fnExamples().length})`; } catch (err) { b.textContent = `Didn't save: ${err.message}`; } setTimeout(() => { b.textContent = 'Save my examples'; }, 3500); };
 $('fnGo').onclick = async () => {
-  const b = $('fnGo'); b.disabled = true; b.textContent = 'Cooking up names…';
-  try { const j = await studioCall('/shadow/flavor-names', { a: $('fnA').value.trim() || 'strain names', b: $('fnB').value.trim() || "90's TV shows", n: Number($('fnN').value), extra: $('fnX').value.trim() }); fnNames = j.names || []; renderFlavors(); }
-  catch (err) { note(`Names: ${err.message}`); }
-  finally { b.disabled = false; b.textContent = 'Give me names'; }
+  const b = $('fnGo'), st = $('fnStatus'); b.disabled = true; b.textContent = 'Cooking up names…'; st.textContent = 'Shadow is mashing them up (about 10-20 s)…';
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 70000);
+  try {
+    const token = await plannerToken(); if (!token) throw new Error('Sign in first (top of the page)');
+    const r = await fetch(`${API}/shadow/flavor-names`, { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ a: $('fnA').value.trim() || 'strain names', b: $('fnB').value.trim() || "90's TV shows", n: Number($('fnN').value), extra: $('fnX').value.trim(), examples: fnExamples() }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || `server said ${r.status}`);
+    fnNames = j.names || []; renderFlavors();
+    st.textContent = fnNames.length ? `${fnNames.length} names. Tap ☆ on the ones you'd use.` : 'He came back empty. Try again or change the mix.';
+    if (fnNames.length) $('fnList').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (err) { st.textContent = `Couldn't get names: ${err.name === 'AbortError' ? 'took too long, try again' : err.message}`; }
+  finally { clearTimeout(timer); b.disabled = false; b.textContent = 'Give me names'; }
 };
 const copyText = (t, msg = 'Copied.') => (navigator.clipboard?.writeText(t) || Promise.reject()).then(() => note(msg)).catch(() => note(t));
 $('tab-ideas').addEventListener('click', async (e) => {
