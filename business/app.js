@@ -112,11 +112,12 @@ function grams(mesh, o) {
 
 // ── Models tab ──
 let mesh = null, meshName = '';
-const optsFromForm = () => ({ infill: num($('infill').value, 20), material: $('mat').value, walls: num($('walls').value, 2), topBottom: num($('tb').value, 0.8), extra: num($('extra').value, 3), scale: num($('scale').value, 100), units: $('units').value });
+const val = (id, d) => { const v = String($(id).value).trim(); const n = Number(v); return v === '' || !Number.isFinite(n) ? d : n; }; // blank = the usual setting
+const optsFromForm = () => ({ infill: val('infill', 20), material: $('mat').value || 'PLA', walls: Math.max(1, val('walls', 2)), topBottom: Math.max(0, val('tb', 0.8)), extra: Math.max(0, val('extra', 3)), scale: Math.max(1, val('scale', 100)), units: $('units').value || 'mm' });
 function refreshEstimate() {
   if (!mesh) return;
   const o = optsFromForm(), g = grams(mesh, o);
-  const hours = num($('hrs').value) || Math.round((g.grams / 22) * 10) / 10;
+  const hours = val('hrs', 0) || Math.round((g.grams / 22) * 10) / 10;
   $('est').innerHTML = `<div class="big">${g.grams.toFixed(1)} g</div><div class="t">${o.material} · ${o.infill}% infill · ${g.size.map((d) => d.toFixed(1)).join(' × ')} mm · solid volume ${g.solidCm3.toFixed(1)} cm³ · ${mesh.triangles.toLocaleString()} triangles</div>
     <div class="t">Print time guess ${hours} h per piece (change it below if your slicer says different)</div>`;
   $('hrs').placeholder = String(hours);
@@ -163,7 +164,7 @@ function drawPreview() {
 $('saveModel').onclick = async () => {
   if (!mesh) return;
   const o = optsFromForm(), g = grams(mesh, o);
-  const hours = num($('hrs').value) || Math.round((g.grams / 22) * 10) / 10;
+  const hours = val('hrs', 0) || Math.round((g.grams / 22) * 10) / 10;
   const data = { name: $('mname').value.trim() || meshName || 'Model', grams: Math.round(g.grams * 10) / 10, hours, ...o, size: g.size.map((d) => Math.round(d * 10) / 10), solidCm3: Math.round(g.solidCm3 * 10) / 10, file: meshName, volumeMm3: mesh.volume, areaMm2: mesh.area };
   try { await addItem('models', data); note(`Saved ${data.name}: ${data.grams} g.`); $('mname').value = ''; await loadModels(); renderQuoteModels(); } catch (err) { note(err.message); }
 };
@@ -196,9 +197,9 @@ $('qmodel').addEventListener('change', () => { fillFromModel(); calc(); });
 $('qmat').addEventListener('change', () => { syncPrice(); calc(); });
 let lastQuote = null;
 function calc() {
-  const g = num($('qgrams').value), qty = Math.max(1, Math.round(num($('qqty').value, 1))), waste = num($('qwaste').value, 5);
-  const perKg = num($('qkg').value) || unitCostOf($('qmat').value).perKg, hrs = num($('qhrs').value), rate = num($('qrate').value, 1.5);
-  const extras = num($('qextra').value), markup = num($('qmark').value, 150), setup = num($('qsetup').value);
+  const g = val('qgrams', 0), qty = Math.max(1, Math.round(val('qqty', 1))), waste = Math.max(0, val('qwaste', 5));
+  const perKg = val('qkg', 0) || unitCostOf($('qmat').value).perKg, hrs = val('qhrs', 0) || Math.round((g / 22) * 10) / 10, rate = Math.max(0, val('qrate', 1.5));
+  const extras = Math.max(0, val('qextra', 0)), markup = Math.max(0, val('qmark', 150)), setup = Math.max(0, val('qsetup', 0));
   if (!g) { $('qout').innerHTML = '<div class="t">Pick a model or enter grams per piece.</div>'; lastQuote = null; return; }
   const totalG = g * qty * (1 + waste / 100), mat = (totalG / 1000) * perKg, mach = hrs * qty * rate, ext = extras * qty;
   const cost = mat + mach + ext + setup, price = cost * (1 + markup / 100);
