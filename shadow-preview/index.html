@@ -15,10 +15,7 @@
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; background: var(--bg); color: var(--text); font: 500 16px/1.4 var(--body); }
-  body { padding: calc(env(safe-area-inset-top) + 14px) 14px calc(env(safe-area-inset-bottom) + 24px);
-    background: radial-gradient(ellipse 90% 55% at 50% 22%, #2a0b26 0%, #0c0412 55%, var(--bg) 100%) fixed; }
-  body::after { content: ''; position: fixed; inset: 0; pointer-events: none;
-    background: repeating-linear-gradient(0deg, rgba(0,0,0,.18) 0 1px, transparent 1px 3px); }
+  body { padding: calc(env(safe-area-inset-top) + 14px) 14px calc(env(safe-area-inset-bottom) + 24px); }
   .top { display: flex; justify-content: space-between; align-items: baseline; max-width: 980px; margin: 0 auto; }
   h1 { margin: 0; font: 700 1.7rem var(--body); letter-spacing: .3em; color: var(--red); text-shadow: 0 0 14px rgba(255,58,70,.5); }
   .sys { font: .72rem var(--mono); color: var(--cyan); letter-spacing: .12em; }
@@ -194,22 +191,21 @@ function tinted(color) {
   return tint;
 }
 
+let agit = 0; // 0 = calm liquid sphere, 1 = fully agitated
 function frame(t) {
   const s = (t - t0) / 1000;
-  // how glitchy each mode is
-  const base = { idle: 0.0, listening: 0.22, thinking: 0.1, speaking: 0.18 }[mode];
+  const target = { idle: 0.04, listening: 0.55, thinking: 0.7, speaking: 0.6 + energy * 0.4 }[mode];
+  agit += (target - agit) * (target > agit ? 0.08 : 0.03); // flares up fast, settles back slowly
   if (mode === 'thinking' && t > nextBurst) { glitch = Math.max(glitch, rnd(0.5, 0.9)); nextBurst = t + rnd(250, 700); }
-  if (mode === 'idle' && t > nextBurst) { glitch = Math.max(glitch, rnd(0.15, 0.35)); nextBurst = t + rnd(2500, 6000); }
-  if (mode === 'listening') { energy = Math.max(energy, rnd(0.2, 0.7)); if (Math.random() < 0.08) glitch = Math.max(glitch, rnd(0.4, 0.8)); }
+  if (mode === 'listening') { energy = Math.max(energy, rnd(0.15, 0.5)); if (Math.random() < 0.06) glitch = Math.max(glitch, rnd(0.3, 0.7)); }
   energy *= 0.9; glitch *= 0.88;
-  const gl = Math.min(1, base + glitch) * 0.42; // kept slight
-  const amp = 0.6 + energy * 1.2 + (mode === 'idle' ? 0 : 0.4);
+  const gl = Math.min(1, glitch * agit * 0.9 + agit * 0.12);
+  // surface tension: a near-perfect sphere with a soft liquid wobble, bending out of shape as it gets agitated
+  const amp = 0.18 + agit * 1.9 + energy * 0.5;
+  drawShape(s * (0.5 + agit * 2.4), amp);
 
-  drawShape(s * (mode === 'idle' ? 0.6 : 1.8), amp);
-
-  // compose: red/cyan copies pulled apart, grey shape on top
   bg.clearRect(0, 0, W, H);
-  const split = gl * 18;
+  const split = gl * 16;
   if (split > 1) {
     bg.globalCompositeOperation = 'screen';
     bg.globalAlpha = 0.55; bg.drawImage(tinted('#00e5ff'), -split, rnd(-2, 2) * gl);
@@ -219,42 +215,29 @@ function frame(t) {
   bg.drawImage(src, 0, 0);
 
   g.clearRect(0, 0, W, H);
-  // soft grey glow behind
-  const halo = g.createRadialGradient(CX, CY, R * 0.8, CX, CY, R * 1.9);
-  halo.addColorStop(0, `rgba(150,155,170,${0.05 + energy * 0.08})`); halo.addColorStop(1, 'rgba(0,0,0,0)');
-  g.fillStyle = halo; g.fillRect(0, 0, W, H);
   g.drawImage(buf, 0, 0);
 
-  if (gl > 0.05) {
-    // displaced slices: bands of the shape torn sideways
-    const bands = Math.floor(2 + gl * 16);
+  if (gl > 0.04) {
+    // only the sphere glitches: slices and smears stay inside its own area
+    const x0 = CX - R * 1.7, ww = R * 3.4;
+    const bands = Math.floor(1 + gl * 12);
     for (let i = 0; i < bands; i++) {
-      const y = rnd(CY - R * 1.3, CY + R * 1.3), h = rnd(3, 8 + 34 * gl), dx = rnd(-1, 1) * (20 + 140 * gl);
-      g.clearRect(0, y, W, h);
-      g.drawImage(buf, 0, y, W, h, dx, y, W, h);
+      const y = rnd(CY - R * 1.25, CY + R * 1.25), h = rnd(3, 6 + 26 * gl), dx = rnd(-1, 1) * (12 + 90 * gl);
+      g.clearRect(x0, y, ww, h);
+      g.drawImage(buf, x0, y, ww, h, x0 + dx, y, ww, h);
     }
-    // smears: a thin strip stretched far to one side, like the streaks in the reference
-    const smears = Math.floor(gl * 10);
+    const smears = Math.floor(gl * 6);
     for (let i = 0; i < smears; i++) {
-      const y = rnd(CY - R * 1.1, CY + R * 1.1), h = rnd(2, 10), x = rnd(CX - R * 0.8, CX + R * 0.8), len = rnd(60, 260) * gl, dir = Math.random() < 0.5 ? -1 : 1;
-      g.globalAlpha = 0.85;
-      g.drawImage(buf, x, y, 3, h, dir > 0 ? x : x - len, y, len, h);
-      g.globalAlpha = 1;
+      const y = rnd(CY - R, CY + R), h = rnd(2, 8), x = rnd(CX - R * 0.7, CX + R * 0.7), len = rnd(30, 120) * gl, dir = Math.random() < 0.5 ? -1 : 1;
+      g.globalAlpha = 0.8; g.drawImage(buf, x, y, 3, h, dir > 0 ? x : x - len, y, len, h); g.globalAlpha = 1;
     }
-    // loose pixel blocks near the edge
-    const blocks = Math.floor(gl * 18);
+    const blocks = Math.floor(gl * 12);
     for (let i = 0; i < blocks; i++) {
-      const th = rnd(0, Math.PI * 2), r = radiusAt(th, s, amp) * rnd(0.9, 1.25);
-      g.fillStyle = ['#ff2a55', '#5ae6ff', '#ffffff', '#ff2a3a', '#9ff0ff'][Math.floor(rnd(0, 5))];
+      const th = rnd(0, Math.PI * 2), r = radiusAt(th, s, amp) * rnd(0.9, 1.15);
+      g.fillStyle = ['#5ae6ff', '#ff2a3a', '#9a9aa4', '#202024'][Math.floor(rnd(0, 4))];
       g.globalAlpha = rnd(0.5, 1);
-      g.fillRect(CX + Math.cos(th) * r + rnd(-30, 30) * gl, CY + Math.sin(th) * r, rnd(4, 26) * (0.5 + gl), rnd(2, 8));
+      g.fillRect(CX + Math.cos(th) * r, CY + Math.sin(th) * r, rnd(3, 16) * (0.5 + gl), rnd(2, 6));
       g.globalAlpha = 1;
-    }
-    // thin horizontal lines across the whole field
-    const lines = Math.floor(gl * 26);
-    for (let i = 0; i < lines; i++) {
-      g.fillStyle = ['rgba(0,229,255,.35)', 'rgba(255,42,58,.3)', 'rgba(220,220,230,.18)'][i % 3];
-      g.fillRect(rnd(-W * 0.2, W * 0.6), rnd(0, H), rnd(W * 0.2, W), rnd(1, 2.5));
     }
   }
   requestAnimationFrame(frame);
@@ -322,29 +305,36 @@ function listen() {
   if (!convo) return;
   if (!Rec) { say.textContent = "This browser can't listen. Use Safari on iPhone or Chrome on a computer."; endConvo(); return; }
   setMode('listening');
-  rec = new Rec(); rec.lang = 'en-US'; rec.interimResults = true; rec.continuous = false;
-  let finalText = '';
-  rec.onresult = (e) => {
-    let interim = '';
-    for (let i = e.resultIndex; i < e.results.length; i++) {
-      if (e.results[i].isFinal) finalText += e.results[i][0].transcript; else interim += e.results[i][0].transcript;
-    }
-    energy = Math.min(1, energy + 0.5);
-    say.innerHTML = `<span style="color:var(--muted)">${(finalText + interim) || '…'}</span>`;
-    clearTimeout(silenceTimer);
-  };
-  rec.onend = () => {
-    if (!convo) return;
-    const heard = finalText.trim();
-    if (!heard) { // nothing said: wait a moment, then give up politely
-      silenceTimer = setTimeout(() => { if (convo) { endConvo(); speak("Guess that's it. Holler when you need me.", false); } }, 400);
-      return;
-    }
+  rec = new Rec(); rec.lang = 'en-US'; rec.interimResults = true; rec.continuous = true;
+  let finalText = '', interimText = '', done = false, pauseTimer = null;
+  const maxTimer = setTimeout(() => stopNow(), 15000);           // never listen longer than 15s
+  const idleTimer = setTimeout(() => { if (!finalText && !interimText) stopNow(); }, 7000); // nothing said
+  function stopNow() { try { rec.stop(); } catch { /* ok */ } setTimeout(finish, 900); } // finish even if Safari never fires onend
+  function finish() {
+    if (done || !convo) return; done = true;
+    clearTimeout(maxTimer); clearTimeout(idleTimer); clearTimeout(pauseTimer);
+    try { rec.abort(); } catch { /* ok */ }
+    const heard = (finalText + ' ' + interimText).trim();
+    if (!heard) { endConvo(); speak("Guess that's it. Holler when you need me.", false); return; }
     setMode('thinking');
     const r = reply(heard);
-    setTimeout(() => { if (r === null) { endConvo(); speak("Later, choom.", false); } else speak(r); }, 600 + Math.random() * 500);
+    setTimeout(() => { if (r === null) { endConvo(); speak('Later, choom.', false); } else speak(r); }, 450);
+  }
+  rec.onresult = (e) => {
+    interimText = '';
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      if (e.results[i].isFinal) finalText += e.results[i][0].transcript + ' '; else interimText += e.results[i][0].transcript;
+    }
+    energy = Math.min(1, energy + 0.5);
+    say.innerHTML = `<span style="color:var(--muted)">${(finalText + interimText).trim() || '…'}</span>`;
+    clearTimeout(pauseTimer);
+    pauseTimer = setTimeout(stopNow, 1200); // you paused: treat that as the end of what you said
   };
-  rec.onerror = (e) => { if (e.error === 'not-allowed') { say.textContent = 'Microphone is blocked. Allow it in Settings, then try again.'; endConvo(); } };
+  rec.onend = () => finish();
+  rec.onerror = (e) => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { say.textContent = 'Microphone is blocked. Allow it for Safari in Settings, then try again.'; endConvo(); }
+    else finish();
+  };
   try { rec.start(); } catch { /* already running */ }
 }
 function startConvo() {
