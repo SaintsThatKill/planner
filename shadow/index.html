@@ -47,20 +47,23 @@
   .boot-screen.leaving { opacity: 0; filter: blur(6px); transform: scale(1.04); pointer-events: none; }
   .boot-logo { width: 112px; height: 112px; border-radius: 24px; box-shadow: 0 0 28px rgba(var(--yellow-rgb), .35), 0 0 60px var(--red-glow); animation: boot-pulse 1.6s ease-in-out infinite; }
   @keyframes boot-pulse { 50% { box-shadow: 0 0 40px rgba(var(--yellow-rgb), .55), 0 0 90px rgba(var(--red-rgb), .5); } }
-  .boot-title { font: 700 1.25rem var(--body); text-transform: uppercase; letter-spacing: .18em; color: var(--red); text-align: center; text-shadow: 0 0 14px var(--red-glow); }
+  @keyframes flow { from { background-position: 0% 50%; } to { background-position: 200% 50%; } }
+  .flow { background-image: linear-gradient(90deg, var(--red) 0%, var(--cyan) 25%, var(--red) 50%, var(--cyan) 75%, var(--red) 100%); background-size: 200% 100%; animation: flow 7s linear infinite; }
+  .flowtext { background-image: linear-gradient(90deg, var(--red) 0%, var(--cyan) 25%, var(--red) 50%, var(--cyan) 75%, var(--red) 100%); background-size: 200% 100%; animation: flow 7s linear infinite; -webkit-background-clip: text; background-clip: text; color: transparent !important; -webkit-text-fill-color: transparent; }
+  .boot-title { font: 700 1.25rem var(--body); text-transform: uppercase; letter-spacing: .18em; text-align: center; filter: drop-shadow(0 0 10px var(--red-glow)); }
   .boot-bar { width: min(300px, 80vw); height: 6px; border: 1px solid var(--red-dim); background: rgba(0,0,0,.5); }
-  .boot-bar > div { height: 100%; width: 4%; background: linear-gradient(90deg, var(--red), var(--cyan)); box-shadow: 0 0 10px var(--red-glow); }
+  .boot-bar > div { height: 100%; width: 4%; background-image: linear-gradient(90deg, var(--red) 0%, var(--cyan) 25%, var(--red) 50%, var(--cyan) 75%, var(--red) 100%); background-size: 200% 100%; animation: flow 3s linear infinite; box-shadow: 0 0 10px var(--red-glow); }
   .boot-pct { width: min(300px, 80vw); margin-top: -12px; text-align: right; font: .72rem var(--mono); color: var(--yellow); letter-spacing: .1em; }
   .boot-log { width: min(300px, 80vw); min-height: 6.5em; font: .72rem/1.5 var(--mono); letter-spacing: .1em; color: var(--muted); }
   body { padding: calc(env(safe-area-inset-top) + 14px) 14px calc(env(safe-area-inset-bottom) + 24px); }
-  .top { max-width: 980px; margin: 0 auto; padding: 4px 0 2px; }
-  h1 { margin: 0; font: 700 1.6rem var(--body); letter-spacing: .14em; color: var(--red); text-shadow: 0 0 14px var(--red-glow); text-transform: uppercase; }
-  .sys { font: .72rem var(--mono); color: var(--red); letter-spacing: .14em; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+  .top { display: flex; justify-content: space-between; align-items: center; gap: 10px; max-width: 980px; margin: 0 auto; }
+  h1 { margin: 0; font: 700 1.6rem var(--body); letter-spacing: .14em; color: var(--red); filter: drop-shadow(0 0 8px var(--red-glow)); text-transform: uppercase; }
+  .sys { font: .72rem var(--mono); color: var(--red); letter-spacing: .12em; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
   .app-name { cursor: text; display: inline-flex; align-items: center; gap: 8px; }
   .edit-hint { font-size: .8rem; color: var(--muted); opacity: .5; text-shadow: none; }
   .reset-name { font-size: .85rem; padding: 0 4px; background: none; border: 0; color: var(--muted); clip-path: none; text-shadow: none; }
   .name-input { font: 700 1.3rem var(--body); text-transform: uppercase; letter-spacing: .14em; color: var(--red); background: rgba(0,0,0,.5); border: 1px solid var(--red); padding: 2px 10px; width: min(460px, 80vw); }
-  @media (max-width: 640px) { h1 { font-size: 1.05rem; letter-spacing: .1em; } .name-input { font-size: 1rem; } .sys { font-size: .6rem; } }
+  @media (max-width: 640px) { h1 { font-size: 1.35rem; letter-spacing: .14em; } .name-input { font-size: 1rem; width: 52vw; } }
   .badge { font: .65rem var(--mono); color: var(--yellow); border: 1px solid rgba(244,230,0,.5); padding: 1px 6px; letter-spacing: .1em; }
   .stage { position: relative; max-width: 980px; margin: 6px auto 0; display: grid; place-items: center; }
   canvas { width: min(96%, 440px); height: auto; aspect-ratio: 760 / 900; display: block; }
@@ -70,14 +73,14 @@
   .controls { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
   button { font: 700 .85rem var(--body); letter-spacing: .14em; text-transform: uppercase; color: var(--text);
     background: var(--surface-2); border: 1px solid var(--red-dim); padding: 10px 16px; cursor: pointer; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%); }
-  button.talk { background: var(--red); color: var(--ink); border-color: var(--red); box-shadow: 0 0 18px var(--red-glow); min-width: 170px; }
+  button.talk { background-color: var(--red); background-image: linear-gradient(90deg, var(--red) 0%, var(--cyan) 25%, var(--red) 50%, var(--cyan) 75%, var(--red) 100%); background-size: 200% 100%; animation: flow 7s linear infinite; color: var(--ink); border-color: transparent; box-shadow: 0 0 18px var(--red-glow); min-width: 170px; }
   button:active { transform: scale(.97); }
   .grid { max-width: 980px; margin: 18px auto 0; display: grid; gap: 10px; grid-template-columns: 1fr; }
   @media (min-width: 760px) { .grid { grid-template-columns: 1fr 1fr; } .wide { grid-column: 1 / -1; } }
-  .card { position: relative; background: linear-gradient(180deg, rgba(var(--panel-hi-rgb), .94), rgba(var(--panel-rgb), .94)); border: 1px solid var(--red);
+  .card { position: relative; background: linear-gradient(180deg, rgba(var(--panel-hi-rgb), .94), rgba(var(--panel-rgb), .94)); border: 1px solid; border-image: linear-gradient(135deg, var(--red), var(--cyan)) 1;
     box-shadow: 0 0 0 1px rgba(var(--red-rgb), .08), 0 0 22px rgba(var(--red-rgb), .18), inset 0 0 40px rgba(var(--red-rgb), .05); padding: 14px 16px 16px; }
   .card::after { content: ''; position: absolute; right: -1px; bottom: -1px; border: 7px solid transparent; border-right-color: var(--cyan); border-bottom-color: var(--cyan); }
-  .card h2 { margin: -14px -16px 12px; padding: 6px 12px; min-height: 32px; background: linear-gradient(90deg, var(--red), var(--red-2)); color: var(--ink); font: 700 .9rem var(--body); letter-spacing: .14em; text-transform: uppercase; display: flex; justify-content: space-between; align-items: center; }
+  .card h2 { margin: -14px -16px 12px; padding: 6px 12px; min-height: 32px; background-image: linear-gradient(90deg, var(--red) 0%, var(--cyan) 25%, var(--red) 50%, var(--cyan) 75%, var(--red) 100%); background-size: 200% 100%; animation: flow 7s linear infinite; color: var(--ink); font: 700 .9rem var(--body); letter-spacing: .14em; text-transform: uppercase; display: flex; justify-content: space-between; align-items: center; }
   .card h2 span { color: var(--ink-muted); font: .7rem var(--mono); letter-spacing: .05em; text-transform: none; }
   .row { display: grid; grid-template-columns: 58px 1fr; gap: 8px; padding: 6px 0; border-bottom: 1px dashed rgba(255,255,255,.07); font-size: .95rem; }
   .row:last-child { border-bottom: 0; }
@@ -85,7 +88,7 @@
   .tag { font: .65rem var(--mono); padding: 0 5px; margin-right: 6px; border: 1px solid; }
   .tg { color: var(--cyan); } .tn { color: var(--yellow); } .tb { color: var(--violet); } .tr { color: var(--red); }
   .apps { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
-  .app { border: 1px solid var(--red-dim); border-left: 2px solid var(--red); padding: 8px 10px; background: rgba(var(--panel-rgb), .85); }
+  .app { border: 1px solid var(--red-dim); border-left: 2px solid; border-image: linear-gradient(180deg, var(--red), var(--cyan)) 1; padding: 8px 10px; background: rgba(var(--panel-rgb), .85); }
   .app b { display: block; font: 700 .75rem var(--body); letter-spacing: .18em; text-transform: uppercase; }
   .app .v { font: 1.05rem var(--mono); color: var(--cyan); }
   .app .s { font: .72rem var(--mono); color: var(--muted); }
@@ -139,14 +142,14 @@
 <body>
   <div class="boot-screen" id="boot" role="status" aria-live="polite">
     <img class="boot-logo" src="icon-192-v2.png?v=2" alt="" />
-    <div class="boot-title glitch" data-text="Waking The Ghost">Waking The Ghost</div>
+    <div class="boot-title glitch" data-text="Waking The Ghost"><span class="flowtext">Waking The Ghost</span></div>
     <div class="boot-bar"><div id="bootBar"></div></div>
     <div class="boot-pct" id="bootPct">0%</div>
     <div class="boot-log" id="bootLog"></div>
   </div>
   <div class="top">
     <div id="nameSlot"><h1 class="glitch app-name" id="appName" data-text="Shadow">Shadow<span class="edit-hint">✎</span></h1></div>
-    <div class="sys">SYS.ONLINE <span class="blink">▮</span> <span id="clock"></span><button class="ico" id="openColors" aria-label="Colors">◐</button><button class="ico" id="openAlerts" aria-label="Notifications">🔔</button></div>
+    <div class="sys"><span id="clock"></span><button class="ico" id="openColors" aria-label="Colors">◐</button><button class="ico" id="openAlerts" aria-label="Notifications">🔔</button></div>
   </div>
 
   <div class="stage">
@@ -242,7 +245,7 @@
 })();
 // ── Clock ──
 const clock = document.getElementById('clock');
-setInterval(() => { const d = new Date(); clock.textContent = `${d.toLocaleDateString()} · ${d.toLocaleTimeString()}`; }, 1000);
+setInterval(() => { clock.textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }); }, 1000);
 
 // ── The orb: a dark grey shape that never holds still, glitching when it listens, thinks and speaks ──
 const cv = document.getElementById('orb'), g = cv.getContext('2d');
@@ -949,7 +952,7 @@ const DEFAULT_NAME = 'Shadow';
 let appTitle = (() => { try { return localStorage.getItem('shadow-name') || DEFAULT_NAME; } catch { return DEFAULT_NAME; } })();
 function showName() {
   const slot = document.getElementById('nameSlot'), custom = appTitle !== DEFAULT_NAME;
-  slot.innerHTML = `<h1 class="glitch app-name" data-text="${esc(appTitle)}">${esc(appTitle)}<span class="edit-hint">✎</span>${custom ? '<button class="reset-name" id="resetName" title="Back to Shadow">⟲</button>' : ''}</h1>`;
+  slot.innerHTML = `<h1 class="glitch app-name" data-text="${esc(appTitle)}"><span class="flowtext">${esc(appTitle)}</span><span class="edit-hint">✎</span>${custom ? '<button class="reset-name" id="resetName" title="Back to Shadow">⟲</button>' : ''}</h1>`;
   document.title = appTitle;
   slot.querySelector('h1').onclick = (e) => { if (e.target.id === 'resetName') return; editName(); };
   const r = document.getElementById('resetName'); if (r) r.onclick = (e) => { e.stopPropagation(); setName(DEFAULT_NAME); };
