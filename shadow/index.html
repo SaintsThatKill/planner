@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<meta name="theme-color" content="#05030a" />
+<meta name="theme-color" content="#0b0406" />
 <title>Shadow</title>
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="apple-touch-icon" href="icon-180.png" />
@@ -14,15 +14,45 @@
 <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet" />
 <style>
   :root {
-    --bg: #05030a; --panel: rgba(14, 8, 22, 0.88); --border: #3a1530; --text: #ecdfe6; --muted: #8f7488;
-    --red: #ff3a46; --cyan: #5ef2ff; --yellow: #f4e600; --violet: #b14bff;
+    --bg: #0b0406; --bg-glow: #3a0c16; --bg-mid: #1a060b; --border: #4a1820; --red-dim: #8f1f2a; --red-2: #e2303c;
+    --text: #f3e3e4; --muted: #a1777c; --ink: #1a0508; --ink-muted: #4a0f16;
+    --red: #ff3a46; --cyan: #5ef2ff; --yellow: #f4e600; --violet: #b14bff; --red-glow: rgba(255, 58, 70, 0.35);
+    --red-rgb: 255, 58, 70; --cyan-rgb: 94, 242, 255; --yellow-rgb: 244, 230, 0; --panel-rgb: 18, 5, 9; --panel-hi-rgb: 34, 9, 15;
+    --panel: rgba(18, 5, 9, 0.94);
     --mono: 'Share Tech Mono', ui-monospace, monospace; --body: 'Rajdhani', system-ui, sans-serif;
   }
   * { box-sizing: border-box; }
-  html, body { margin: 0; background: var(--bg); color: var(--text); font: 500 16px/1.4 var(--body); }
+  html, body { margin: 0; color: var(--text); font: 500 16px/1.4 var(--body); background-color: var(--bg); }
+  body { min-height: 100vh; background:
+    linear-gradient(rgba(var(--red-rgb), 0.04) 1px, transparent 1px) 0 0 / 32px 32px,
+    linear-gradient(90deg, rgba(var(--red-rgb), 0.04) 1px, transparent 1px) 0 0 / 32px 32px,
+    linear-gradient(118deg, transparent 0 62%, rgba(var(--red-rgb), 0.18) 62% 62.15%, transparent 62.15%),
+    linear-gradient(64deg, transparent 0 18%, rgba(var(--red-rgb), 0.12) 18% 18.12%, transparent 18.12%),
+    radial-gradient(ellipse 90% 70% at 50% 25%, var(--bg-glow) 0%, var(--bg-mid) 55%, var(--bg) 100%);
+    background-attachment: fixed; }
+  body::after { content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 100;
+    background: repeating-linear-gradient(0deg, rgba(0,0,0,0.14) 0 1px, transparent 1px 3px); }
+  .glitch { position: relative; }
+  .glitch::before, .glitch::after { content: attr(data-text); position: absolute; inset: 0; pointer-events: none; opacity: 0; }
+  .glitch::before { color: var(--cyan); animation: glitchtx 3.4s infinite steps(1); clip-path: inset(0 0 55% 0); }
+  .glitch::after { color: var(--yellow); animation: glitchtx 2.9s infinite reverse steps(1); clip-path: inset(60% 0 0 0); }
+  @keyframes glitchtx { 0%, 90%, 100% { transform: none; opacity: 0; } 92% { transform: translate(-3px, 1px); opacity: .85; } 95% { transform: translate(3px, -1px); opacity: .85; } 97% { transform: translate(-1px, 0); opacity: .85; } }
+  .neon { color: var(--cyan); text-shadow: 0 0 8px rgba(var(--cyan-rgb), .5); }
+  .blink { animation: blink 1s steps(2) infinite; } @keyframes blink { 50% { opacity: 0; } }
+  .boot-screen { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+    padding: 24px; background: radial-gradient(ellipse 80% 60% at 50% 40%, var(--bg-glow) 0%, var(--bg-mid) 60%, var(--bg) 100%);
+    transition: opacity .6s ease, filter .6s ease, transform .6s ease; }
+  .boot-screen.leaving { opacity: 0; filter: blur(6px); transform: scale(1.04); pointer-events: none; }
+  .boot-logo { width: 112px; height: 112px; border-radius: 24px; box-shadow: 0 0 28px rgba(var(--yellow-rgb), .35), 0 0 60px var(--red-glow); animation: boot-pulse 1.6s ease-in-out infinite; }
+  @keyframes boot-pulse { 50% { box-shadow: 0 0 40px rgba(var(--yellow-rgb), .55), 0 0 90px rgba(var(--red-rgb), .5); } }
+  .boot-title { font: 700 1.25rem var(--body); text-transform: uppercase; letter-spacing: .18em; color: var(--red); text-align: center; text-shadow: 0 0 14px var(--red-glow); }
+  .boot-bar { width: min(300px, 80vw); height: 6px; border: 1px solid var(--red-dim); background: rgba(0,0,0,.5); }
+  .boot-bar > div { height: 100%; width: 4%; background: linear-gradient(90deg, var(--red), var(--yellow)); box-shadow: 0 0 10px var(--red-glow); }
+  .boot-pct { width: min(300px, 80vw); margin-top: -12px; text-align: right; font: .72rem var(--mono); color: var(--yellow); letter-spacing: .1em; }
+  .boot-log { width: min(300px, 80vw); min-height: 6.5em; font: .72rem/1.5 var(--mono); letter-spacing: .1em; color: var(--muted); }
   body { padding: calc(env(safe-area-inset-top) + 14px) 14px calc(env(safe-area-inset-bottom) + 24px); }
   .top { display: flex; justify-content: space-between; align-items: baseline; max-width: 980px; margin: 0 auto; }
-  h1 { margin: 0; font: 700 1.7rem var(--body); letter-spacing: .3em; color: var(--red); text-shadow: 0 0 14px rgba(255,58,70,.5); }
+  h1 { margin: 0; font: 700 1.7rem var(--body); letter-spacing: .3em; color: var(--red); text-shadow: 0 0 14px rgba(255,58,70,.5); text-transform: uppercase; }
   .sys { font: .72rem var(--mono); color: var(--cyan); letter-spacing: .12em; }
   .badge { font: .65rem var(--mono); color: var(--yellow); border: 1px solid rgba(244,230,0,.5); padding: 1px 6px; letter-spacing: .1em; }
   .stage { position: relative; max-width: 980px; margin: 6px auto 0; display: grid; place-items: center; }
@@ -32,21 +62,23 @@
   .say b { color: var(--cyan); font-weight: inherit; }
   .controls { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
   button { font: 700 .85rem var(--body); letter-spacing: .14em; text-transform: uppercase; color: var(--text);
-    background: rgba(20,8,24,.9); border: 1px solid var(--border); padding: 10px 16px; cursor: pointer; }
+    background: #22090f; border: 1px solid var(--red-dim); padding: 10px 16px; cursor: pointer; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%); }
   button.talk { background: var(--red); color: #1a0508; border-color: var(--red); box-shadow: 0 0 18px rgba(255,58,70,.45); min-width: 170px; }
   button:active { transform: scale(.97); }
   .grid { max-width: 980px; margin: 18px auto 0; display: grid; gap: 10px; grid-template-columns: 1fr; }
   @media (min-width: 760px) { .grid { grid-template-columns: 1fr 1fr; } .wide { grid-column: 1 / -1; } }
-  .card { background: var(--panel); border: 1px solid var(--border); border-top: 2px solid var(--red); padding: 12px 14px; }
-  .card h2 { margin: 0 0 8px; font: 700 .85rem var(--body); letter-spacing: .22em; text-transform: uppercase; color: var(--red); display: flex; justify-content: space-between; }
-  .card h2 span { color: var(--muted); font: .7rem var(--mono); letter-spacing: .05em; text-transform: none; }
+  .card { position: relative; background: linear-gradient(180deg, rgba(var(--panel-hi-rgb), .94), rgba(var(--panel-rgb), .94)); border: 1px solid var(--red);
+    box-shadow: 0 0 0 1px rgba(var(--red-rgb), .08), 0 0 22px rgba(var(--red-rgb), .18), inset 0 0 40px rgba(var(--red-rgb), .05); padding: 14px 16px 16px; }
+  .card::after { content: ''; position: absolute; right: -1px; bottom: -1px; border: 7px solid transparent; border-right-color: var(--red); border-bottom-color: var(--red); }
+  .card h2 { margin: -14px -16px 12px; padding: 6px 12px; min-height: 32px; background: linear-gradient(90deg, var(--red), var(--red-2)); color: var(--ink); font: 700 .9rem var(--body); letter-spacing: .14em; text-transform: uppercase; display: flex; justify-content: space-between; align-items: center; }
+  .card h2 span { color: var(--ink-muted); font: .7rem var(--mono); letter-spacing: .05em; text-transform: none; }
   .row { display: grid; grid-template-columns: 58px 1fr; gap: 8px; padding: 6px 0; border-bottom: 1px dashed rgba(255,255,255,.07); font-size: .95rem; }
   .row:last-child { border-bottom: 0; }
   .t { font: .72rem var(--mono); color: var(--muted); padding-top: 2px; }
   .tag { font: .65rem var(--mono); padding: 0 5px; margin-right: 6px; border: 1px solid; }
   .tg { color: var(--cyan); } .tn { color: var(--yellow); } .tb { color: var(--violet); } .tr { color: var(--red); }
   .apps { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
-  .app { border: 1px solid var(--border); padding: 8px 10px; background: rgba(0,0,0,.25); }
+  .app { border: 1px solid var(--red-dim); border-left: 2px solid var(--red); padding: 8px 10px; background: rgba(var(--panel-rgb), .85); }
   .app b { display: block; font: 700 .75rem var(--body); letter-spacing: .18em; text-transform: uppercase; }
   .app .v { font: 1.05rem var(--mono); color: var(--cyan); }
   .app .s { font: .72rem var(--mono); color: var(--muted); }
@@ -70,8 +102,15 @@
 </style>
 </head>
 <body>
+  <div class="boot-screen" id="boot" role="status" aria-live="polite">
+    <img class="boot-logo" src="icon-192.png" alt="" />
+    <div class="boot-title glitch" data-text="Waking The Ghost">Waking The Ghost</div>
+    <div class="boot-bar"><div id="bootBar"></div></div>
+    <div class="boot-pct" id="bootPct">0%</div>
+    <div class="boot-log" id="bootLog"></div>
+  </div>
   <div class="top">
-    <h1>SHADOW</h1>
+    <h1 class="glitch" data-text="SHADOW">SHADOW</h1>
     <div><span class="sys" id="clock"></span></div>
   </div>
 
@@ -127,6 +166,23 @@
   <div class="note"><a href="../" style="color:var(--muted)">Open the planner</a></div>
 
 <script>
+// ── Startup screen, same as the planner's: fills over ~2.3s, waits at 92% for Shadow's data ──
+(() => {
+  const LINES = ['BOOT // SHADOW', 'HANDSHAKE // NETRUNNER ID', 'PULLING HIM OUT OF THE NET', 'LOADING MEMORY SHARDS', 'LINK ESTABLISHED'];
+  const el = document.getElementById('boot'), bar = document.getElementById('bootBar'), pct = document.getElementById('bootPct'), logEl = document.getElementById('bootLog');
+  let ready = false; window.shadowReady = () => { ready = true; };
+  const start = performance.now();
+  const tick = (now) => {
+    const t = now - start; if (t > 8000) ready = true;
+    const eased = 1 - Math.pow(1 - Math.min(t / 2300, 1), 2), p = ready ? eased : Math.min(eased, 0.92);
+    bar.style.width = `${Math.max(4, p * 100)}%`; pct.textContent = `${Math.round(p * 100)}%`;
+    const shown = Math.min(LINES.length, 1 + Math.floor(p * LINES.length));
+    logEl.innerHTML = LINES.slice(0, shown).map((l, i) => `<div>&gt; ${l} ${i < shown - 1 || p >= 1 ? '<span class="neon">OK</span>' : '<span class="blink">▮</span>'}</div>`).join('');
+    if (p >= 1) { setTimeout(() => el.classList.add('leaving'), 200); setTimeout(() => el.remove(), 800); return; }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+})();
 // ── Clock ──
 const clock = document.getElementById('clock');
 setInterval(() => { clock.textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }); }, 1000);
@@ -484,6 +540,104 @@ async function handleHeard(heard) {
   try { const reply = await ask(heard, true); if (convo) speak(reply); }
   catch (e) { voiceNote(`Brain offline: ${e.message}`); speak("My brain's not answering. Give it a minute.", false); endConvo(); }
 }
+// Listening: record Saint's voice, stop when he goes quiet, then ElevenLabs writes down what he said.
+let micStream = null, micCtx = null, recorder = null, micLoop = null;
+let micAsk = null, micRetried = false;
+function getMic() { // first called straight from the Talk tap: iPhone only hands over the mic inside a tap
+  if (micStream && micStream.getTracks().some((t) => t.readyState === 'live')) return Promise.resolve(micStream);
+  if (!micAsk) micAsk = navigator.mediaDevices.getUserMedia({ audio: true }).then((s) => { micStream = s; return s; }).finally(() => { micAsk = null; });
+  return micAsk;
+}
+function releaseMic() {
+  clearInterval(micLoop); micLoop = null;
+  try { recorder && recorder.state !== 'inactive' && recorder.stop(); } catch { /* ok */ }
+  if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }
+}
+async function listen() {
+  if (!convo) return;
+  const token = await plannerToken();
+  if (!token || !window.MediaRecorder || !navigator.mediaDevices) return listenPhone();
+  let stream;
+  try { stream = await getMic(); } catch (e) {
+    if (e && e.name === 'NotAllowedError' && !micRetried) { micRetried = true; voiceNote('Tap Talk to Shadow once more to switch the mic on.'); endConvo(); return; }
+    voiceNote(`Mic problem: ${e && e.name}. Send this to Claude.`); listenPhone(); return;
+  }
+  if (!convo) return;
+  setMode('listening'); say.innerHTML = '<span style="color:var(--muted)">listening…</span>';
+  try { if (!micCtx) micCtx = new (window.AudioContext || window.webkitAudioContext)(); if (micCtx.state !== 'running') await micCtx.resume(); } catch { /* level meter optional */ }
+  let an = null, src = null, buf = null;
+  try { src = micCtx.createMediaStreamSource(stream); an = micCtx.createAnalyser(); an.fftSize = 1024; src.connect(an); buf = new Float32Array(an.fftSize); } catch { an = null; }
+  const chunks = [];
+  recorder = new MediaRecorder(stream);
+  recorder.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+  const t0 = Date.now(); let floor = 0, samples = 0, spoke = false, lastLoud = 0, stopped = false;
+  const stop = () => { if (stopped) return; stopped = true; clearInterval(micLoop); micLoop = null; try { recorder.stop(); } catch { finish(); } };
+  recorder.onstop = () => finish();
+  async function finish() {
+    try { src && src.disconnect(); } catch { /* ok */ }
+    if (!convo) return;
+    if (!spoke && an) return handleHeard('');
+    setMode('thinking'); say.innerHTML = '<span style="color:var(--muted)">…</span>';
+    try {
+      const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/mp4' });
+      const r = await fetch(`${SHADOW_API.replace(/\/$/, '')}/shadow/stt`, { method: 'POST', headers: { 'Content-Type': blob.type, Authorization: `Bearer ${token}` }, body: blob });
+      if (!r.ok) { let m = ''; try { m = (await r.json()).error || ''; } catch { /* none */ } throw new Error(`${r.status} ${m}`); }
+      const { text } = await r.json();
+      voiceNote('Hearing: ElevenLabs');
+      handleHeard(text);
+    } catch (e) {
+      voiceNote(`Hearing failed: "${e.message}". Send this to Claude.`);
+      handleHeard('');
+    }
+  }
+  recorder.start(250);
+  micLoop = setInterval(() => {
+    const now = Date.now(), el = now - t0;
+    if (an) {
+      an.getFloatTimeDomainData(buf);
+      let sum = 0; for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+      const rms = Math.sqrt(sum / buf.length);
+      if (el < 400) { floor += rms; samples++; return; }            // learn the room's background noise
+      const thr = Math.max(0.012, (floor / Math.max(1, samples)) * 2.5);
+      if (rms > thr) { spoke = true; lastLoud = now; energy = Math.min(1, energy + rms * 6); }
+      if (spoke && now - lastLoud > 1300) return stop();          // you paused: that's the end of what you said
+      if (!spoke && el > 8000) return stop();                       // nothing said
+    } else if (el > 6000) { spoke = true; return stop(); }          // no level meter: fixed 6s window
+    if (el > 20000) stop();                                         // never more than 20s
+  }, 60);
+}
+function listenPhone() { // fallback: iPhone's own speech recognition
+  if (!convo) return;
+  if (!Rec) { say.textContent = "This browser can't listen. Use Safari on iPhone or Chrome on a computer."; endConvo(); return; }
+  setMode('listening');
+  rec = new Rec(); rec.lang = 'en-US'; rec.interimResults = true; rec.continuous = true;
+  let finalText = '', interimText = '', done = false, pauseTimer = null;
+  const maxTimer = setTimeout(() => stopNow(), 15000);           // never listen longer than 15s
+  const idleTimer = setTimeout(() => { if (!finalText && !interimText) stopNow(); }, 7000); // nothing said
+  function stopNow() { try { rec.stop(); } catch { /* ok */ } setTimeout(finish, 900); } // finish even if Safari never fires onend
+  function finish() {
+    if (done || !convo) return; done = true;
+    clearTimeout(maxTimer); clearTimeout(idleTimer); clearTimeout(pauseTimer);
+    try { rec.abort(); } catch { /* ok */ }
+    handleHeard((finalText + ' ' + interimText).trim());
+  }
+  rec.onresult = (e) => {
+    interimText = '';
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      if (e.results[i].isFinal) finalText += e.results[i][0].transcript + ' '; else interimText += e.results[i][0].transcript;
+    }
+    energy = Math.min(1, energy + 0.5);
+    say.innerHTML = `<span style="color:var(--muted)">${(finalText + interimText).trim() || '…'}</span>`;
+    clearTimeout(pauseTimer);
+    pauseTimer = setTimeout(stopNow, 1700); // you paused: treat that as the end of what you said
+  };
+  rec.onend = () => finish();
+  rec.onerror = (e) => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { say.textContent = 'Microphone is blocked. Allow it for Safari in Settings, then try again.'; endConvo(); }
+    else finish();
+  };
+  try { rec.start(); } catch { /* already running */ }
+}
 function startConvo() {
   unlockAudio();
   try { if (!micCtx) micCtx = new (window.AudioContext || window.webkitAudioContext)(); micCtx.resume(); } catch { /* ok */ }
@@ -555,7 +709,7 @@ async function loadFeed() {
     tile(sc, 2, `${c.voice.count}`, `avg ${secs(c.voice.avgMs)}${c.voice.fails ? ` · ${c.voice.fails} failed` : ''}`, c.voice.fails ? 'warn' : 'ok');
     tile(sc, 3, `${c.memories}`, 'things he knows about you', 'ok');
   } catch (e) { voiceNote(`Dashboard: ${e.message}`); }
-  finally { feedBusy = false; }
+  finally { feedBusy = false; window.shadowReady && window.shadowReady(); }
 }
 document.getElementById('approvals').addEventListener('click', async (ev) => {
   const b = ev.target.closest('button[data-id]'); if (!b) return;
