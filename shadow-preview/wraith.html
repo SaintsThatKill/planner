@@ -368,13 +368,13 @@ function speakLocal(text, thenListen = true) {
   u.pitch = 1.0; u.rate = 0.98; u.volume = 1; // no pitch shifting: it makes iPhone voices warble and stutter
   const words = text.split(' ');
   let lastWord = 0, shown = -1, wordRaf = 0;
-  const paint = () => { if (shown !== lastWord) { shown = lastWord; say.innerHTML = words.map((w, k) => (k < lastWord ? `<b>${w}</b>` : w)).join(' '); } wordRaf = requestAnimationFrame(paint); };
+  const paint = () => {}; say.textContent = text;
   u.onstart = () => { setMode('speaking'); glitch = 1; wordRaf = requestAnimationFrame(paint); };
   u.onboundary = (e) => {
     energy = Math.min(1, energy + 0.7); glitch = Math.max(glitch, 0.55 + Math.random() * 0.45);
     lastWord = text.slice(0, e.charIndex).split(' ').length;
   };
-  u.onend = () => { cancelAnimationFrame(wordRaf); say.innerHTML = `<b>${text}</b>`; if (convo && thenListen) setTimeout(listen, 250); else setMode('idle'); };
+  u.onend = () => { cancelAnimationFrame(wordRaf); if (convo && thenListen) setTimeout(listen, 250); else setMode('idle'); };
   let k = 0; const fb = setInterval(() => { if (mode !== 'speaking') return clearInterval(fb); if (++k % 3 === 0) { energy = Math.min(1, energy + 0.5); glitch = Math.max(glitch, 0.5 + Math.random() * 0.4); } }, 120);
   speechSynthesis.speak(u);
 }
@@ -391,7 +391,6 @@ function unlockAudio() { // runs inside a tap
   try {
     if (!player) { player = new Audio(); player.playsInline = true; player.preload = 'auto'; }
     if (!unlocked) {
-      try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* older iOS */ } // plays with the ring switch on silent
       player.src = SILENT; player.play().then(() => { unlocked = true; }).catch(() => {});
     }
   } catch { /* audio unavailable: built-in voice still works */ }
@@ -416,8 +415,18 @@ setInterval(() => { // drive the glitch from the actual voice
   lastLevel = lv;
 }, 50);
 
+let speakSeq = 0;
+function stopSpeaking() {
+  speakSeq++;
+  try { speechSynthesis.cancel(); } catch { /* none */ }
+  if (player) { player.onended = null; player.onerror = null; player.pause(); }
+  playing = null;
+}
 async function speak(text, thenListen = true) {
+  stopSpeaking(); const me = speakSeq;
+  say.textContent = text; // the whole line shows at once and stays still
   const token = await plannerToken();
+  if (me !== speakSeq) return;
   if (!token) { voiceNote('Phone voice for now: sign in below to use Johnny V2.'); document.getElementById('vlogin').hidden = false; return speakLocal(text, thenListen); }
   setMode('thinking');
   try {
@@ -425,18 +434,18 @@ async function speak(text, thenListen = true) {
     const r = await fetch(`${SHADOW_API.replace(/\/$/, '')}/shadow/tts`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ text }) });
     if (!r.ok) { let m = ''; try { m = (await r.json()).error || ''; } catch { /* no body */ } throw new Error(`voice ${r.status} ${m}`); }
     const bytes = await r.arrayBuffer();
+    if (me !== speakSeq) return;
     env = await loudness(bytes.slice(0));
+    if (me !== speakSeq) return;
     if (player.src && player.src.startsWith('blob:')) URL.revokeObjectURL(player.src);
     player.src = URL.createObjectURL(new Blob([bytes], { type: 'audio/mpeg' }));
-    const words = text.split(' ');
-    let tick = null;
-    const done = () => { if (!playing) return; clearInterval(tick); playing = null; say.innerHTML = `<b>${text}</b>`; if (convo && thenListen) setTimeout(listen, 250); else setMode('idle'); };
+    const done = () => { if (me !== speakSeq || !playing) return; playing = null; if (convo && thenListen) setTimeout(listen, 250); else setMode('idle'); };
     player.onended = done; player.onerror = done;
     await player.play();
     voiceNote('Voice: Johnny V2');
     playing = player; setMode('speaking'); glitch = 1;
-    tick = setInterval(() => { const dur = player.duration || 1, k = Math.round(words.length * Math.min(1, player.currentTime / dur)); say.innerHTML = words.map((w, i) => (i < k ? `<b>${w}</b>` : w)).join(' '); }, 120);
   } catch (e) {
+    if (me !== speakSeq) return;
     voiceNote(e.message.includes('401') ? 'Open the planner once to refresh your login, then come back.' : `Phone voice: "${e.message}". Send this to Claude.`);
     speakLocal(text, thenListen);
   }
