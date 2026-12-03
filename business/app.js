@@ -691,8 +691,9 @@ function threadsOf(mesh, step = 0.25) {
 }
 let styleRefs = [];
 async function loadStyle() {
-  styleRefs = await items('style_refs');
-  $('styleRefs').innerHTML = styleRefs.map((r) => `<div class="ref"><img src="${r.thumb || ''}" alt=""><span title="${esc(r.group || '')}">${r.kind === 'model' ? '🧊' : '🖼'} ${esc(r.name)}</span><button data-sdel="${r.id}">✕</button></div>`).join('');
+  styleRefs = (await items('style_refs')).filter((r) => !r.hidden);
+  const showAll = $('styleRefs').dataset.all === '1', shown = showAll ? styleRefs : styleRefs.slice(0, 8);
+  $('styleRefs').innerHTML = shown.map((r) => `<div class="ref"><img src="${r.thumb || ''}" alt=""><span title="${esc(r.group || '')}">${r.kind === 'model' ? '🧊' : '🖼'} ${esc(r.name)}</span><button data-sdel="${r.id}">✕</button></div>`).join('') + (styleRefs.length > 8 ? `<button class="ghost" id="styleMore" style="grid-column:1/-1">${showAll ? 'Show less' : `Show all ${styleRefs.length}`}</button>` : '');
   const st = settings.bizStyle;
   $('styleOut').innerHTML = st?.profile ? `<div class="h3" style="margin-top:12px">What Shadow thinks your style is</div><textarea id="styleText" rows="9" style="width:100%">${esc(st.profile)}</textarea>
     <div class="t">Fix anything he got wrong, then save. ${st.at ? `Learned ${new Date(st.at).toLocaleDateString()} from ${st.refs} pieces.` : ''}</div><button id="styleSave" style="margin-top:6px">Save my edits</button>` : '';
@@ -726,7 +727,15 @@ async function addStyleFiles(files, kind) {
 }
 $('styleModels').addEventListener('change', (e) => { const fs = [...e.target.files]; e.target.value = ''; addStyleFiles(fs, 'model'); });
 $('stylePhotos').addEventListener('change', (e) => { const fs = [...e.target.files]; e.target.value = ''; addStyleFiles(fs, 'photo'); });
-$('styleRefs').addEventListener('click', async (e) => { const b = e.target.closest('[data-sdel]'); if (!b) return; if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = '?'; return; } await delItem(b.dataset.sdel); loadStyle(); });
+$('styleRefs').addEventListener('click', async (e) => {
+  if (e.target.id === 'styleMore') { $('styleRefs').dataset.all = $('styleRefs').dataset.all === '1' ? '' : '1'; loadStyle(); return; }
+  const b = e.target.closest('[data-sdel]'); if (!b) return; if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = '?'; return; }
+  const r = styleRefs.find((x) => x.id === b.dataset.sdel);
+  // Pieces from your STL folder are hidden, not deleted, so they don't come back on the next "Learn my style".
+  // The Library tab is separate and never changes.
+  if (r?.bundled) await patchItem(r.id, { hidden: true }); else await delItem(b.dataset.sdel);
+  loadStyle();
+});
 $('styleOut').addEventListener('click', async (e) => {
   const b = e.target.closest('#styleSave'); if (!b) return;
   b.disabled = true; b.textContent = 'Saving…';
@@ -766,7 +775,7 @@ $('fnGo').onclick = async () => {
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || `server said ${r.status}`);
     fnNames = j.names || []; renderFlavors();
-    st.textContent = fnNames.length ? `${fnNames.length} names. Tap ☆ on the ones you'd use.` : 'He came back empty. Try again or change the mix.';
+    st.textContent = fnNames.length ? `${fnNames.length} names. Tap ☆ on the ones you'd use.` : `He came back empty${j.said ? `. He said: "${j.said.slice(0, 200)}"` : ''}. Try again or change the mix.`;
     if (fnNames.length) $('fnList').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (err) { st.textContent = `Couldn't get names: ${err.name === 'AbortError' ? 'took too long, try again' : err.message}`; }
   finally { clearTimeout(timer); b.disabled = false; b.textContent = 'Give me names'; }
