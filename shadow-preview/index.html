@@ -66,9 +66,9 @@
   <div class="stage">
     <canvas id="orb" width="960" height="720" aria-label="Shadow's orb"></canvas>
     <div class="state" id="state">idle</div>
-    <div class="say" id="say">Good evening. Tap <b>Speak</b> to hear me.</div>
+    <div class="say" id="say">Tap <b>Talk to Shadow</b> once, then just talk. Say "that's all" when you're done.</div>
     <div class="controls">
-      <button class="talk" id="talk">◉ Hold to talk</button>
+      <button class="talk" id="talk">◉ Talk to Shadow</button>
       <button id="speak">▶ Speak</button>
       <button id="voices">Voice: auto</button>
     </div>
@@ -261,59 +261,112 @@ function frame(t) {
 }
 requestAnimationFrame(frame);
 
-// ── Free built-in voice, tuned deep and slow ──
+// ── Voice: the most natural male voice the device has (Enhanced/Premium first), lightly deepened ──
 const say = document.getElementById('say');
-const PREFER = ['Aaron', 'Evan', 'Nathan', 'Tom', 'Alex', 'Reed', 'Rocko', 'Arthur', 'Daniel', 'Google US English'];
+const PREFER = ['Evan', 'Nathan', 'Tom', 'Aaron', 'Reed', 'Alex', 'Arthur', 'Daniel', 'Google US English'];
 let voices = [], pick = -1;
 const loadVoices = () => { voices = (speechSynthesis.getVoices() || []).filter((v) => /^en/i.test(v.lang)); };
 if ('speechSynthesis' in window) { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
+const score = (v) => (/premium/i.test(v.name) ? 30 : 0) + (/enhanced/i.test(v.name) ? 20 : 0)
+  + Math.max(0, 10 - (PREFER.findIndex((n) => v.name.includes(n)) + 1 || 11)) + (/en-US/i.test(v.lang) ? 2 : 0);
 function chosenVoice() {
   if (pick >= 0 && voices[pick]) return voices[pick];
-  for (const name of PREFER) { const v = voices.find((x) => x.name.includes(name)); if (v) return v; }
-  return voices[0];
+  return [...voices].sort((a, b) => score(b) - score(a))[0];
 }
-document.getElementById('voices').onclick = (e) => {
+const vbtn = document.getElementById('voices');
+vbtn.onclick = () => {
   loadVoices();
-  if (!voices.length) { e.target.textContent = 'Voice: none found'; return; }
+  if (!voices.length) { vbtn.textContent = 'Voice: none found'; return; }
   pick = (pick + 1) % voices.length;
-  e.target.textContent = `Voice: ${voices[pick].name.split(' (')[0]}`;
+  vbtn.textContent = `Voice: ${voices[pick].name.split(' (')[0]}${/enhanced|premium/i.test(voices[pick].name) ? ' ★' : ''}`;
+  speak("Yeah. That's me. Or close enough.", false);
 };
 
-const LINES = [
-  "Evening. Three gigs due tomorrow, water's at forty eight of sixty four, and the bots squeezed four bucks out of the market on paper. Not bad. Not great either.",
-  "Dug through your ads. The ones with the printer actually running pulled twice the messages. Static photos? Dead weight. Want me to write three new hooks?",
-  "Got a fix waiting on you. Small, tested, and I can roll it back if it bites. Your call.",
-]
-let line = 0;
-function speak(text) {
-  if (!('speechSynthesis' in window)) { say.textContent = text; return; }
+// ── Shadow's personality: a burned-out rockerboy with no patience for corpo nonsense ──
+const pickOne = (xs) => xs[Math.floor(Math.random() * xs.length)];
+function reply(heard) {
+  const h = heard.toLowerCase();
+  if (/\b(hi|hey|yo|what.?s up|hello)\b/.test(h)) return pickOne(["Yeah, yeah, I'm here. What do you need, choom?", "Look who finally showed up. Talk to me."]);
+  if (/water|drink|hydrat/.test(h)) return "Forty eight out of sixty four. Go drink something that isn't coffee. Once I'm wired in, I'll log it myself.";
+  if (/gig|task|to ?do|due/.test(h)) return "Three gigs due tomorrow. Knock out the Mylar proof first, the rest can wait. When my brain's hooked up I'll add and close these myself.";
+  if (/bot|btc|bitcoin|market|kalshi|net/.test(h)) return "Bots are up four bucks on paper. Don't buy a yacht. The math engine lands tomorrow, then we find out if they've got real teeth.";
+  if (/ad|instagram|meta|lead|message/.test(h)) return "Your ads with the printer running pull twice the messages. Photos just sit there. Want three new hooks?";
+  if (/thank/.test(h)) return pickOne(["Don't get sentimental on me.", "Yeah, yeah. Anytime."]);
+  if (/(bye|that.?s all|later|stop|done|end conversation)/.test(h)) return null;
+  return `"${heard}". Heard you. Right now I'm just the face and the voice. Once the brain's plugged in, I'll actually do something about it.`;
+}
+
+let convo = false, rec = null, silenceTimer = null;
+function speak(text, thenListen = true) {
+  if (!('speechSynthesis' in window)) { say.textContent = text; if (thenListen) listen(); return; }
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
   const v = chosenVoice(); if (v) u.voice = v;
-  u.pitch = 0.78; u.rate = 1.02; u.volume = 1;
+  u.pitch = 0.85; u.rate = 1.0; u.volume = 1; // light touch: heavy pitch shifts sound robotic
   const words = text.split(' ');
-  setMode('thinking');
   u.onstart = () => { setMode('speaking'); glitch = 1; };
   u.onboundary = (e) => {
     energy = Math.min(1, energy + 0.7); glitch = Math.max(glitch, 0.55 + Math.random() * 0.45);
     const i = text.slice(0, e.charIndex).split(' ').length;
     say.innerHTML = words.map((w, k) => (k < i ? `<b>${w}</b>` : w)).join(' ');
   };
-  u.onend = () => { setMode('idle'); say.innerHTML = `<b>${text}</b>`; };
-  // fallback pulses when the voice gives no word events
+  u.onend = () => { say.innerHTML = `<b>${text}</b>`; if (convo && thenListen) setTimeout(listen, 250); else setMode('idle'); };
   let k = 0; const fb = setInterval(() => { if (mode !== 'speaking') return clearInterval(fb); if (++k % 3 === 0) { energy = Math.min(1, energy + 0.5); glitch = Math.max(glitch, 0.5 + Math.random() * 0.4); } }, 120);
   speechSynthesis.speak(u);
 }
-document.getElementById('speak').onclick = () => { speak(LINES[line]); line = (line + 1) % LINES.length; };
 
+// ── Hands-free conversation: listens, answers, listens again until you say you're done ──
+const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
 const talk = document.getElementById('talk');
-const startListen = (e) => { e.preventDefault(); setMode('listening'); talk.textContent = '◉ Listening…'; };
-const stopListen = () => {
-  if (mode !== 'listening') return;
-  talk.textContent = '◉ Hold to talk'; setMode('thinking');
-  setTimeout(() => speak("In the real app I'd act on that. Right now I'm just showing off."), 700);
-};
-talk.addEventListener('pointerdown', startListen); talk.addEventListener('pointerup', stopListen); talk.addEventListener('pointerleave', stopListen);
+function listen() {
+  if (!convo) return;
+  if (!Rec) { say.textContent = "This browser can't listen. Use Safari on iPhone or Chrome on a computer."; endConvo(); return; }
+  setMode('listening');
+  rec = new Rec(); rec.lang = 'en-US'; rec.interimResults = true; rec.continuous = false;
+  let finalText = '';
+  rec.onresult = (e) => {
+    let interim = '';
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      if (e.results[i].isFinal) finalText += e.results[i][0].transcript; else interim += e.results[i][0].transcript;
+    }
+    energy = Math.min(1, energy + 0.5);
+    say.innerHTML = `<span style="color:var(--muted)">${(finalText + interim) || '…'}</span>`;
+    clearTimeout(silenceTimer);
+  };
+  rec.onend = () => {
+    if (!convo) return;
+    const heard = finalText.trim();
+    if (!heard) { // nothing said: wait a moment, then give up politely
+      silenceTimer = setTimeout(() => { if (convo) { endConvo(); speak("Guess that's it. Holler when you need me.", false); } }, 400);
+      return;
+    }
+    setMode('thinking');
+    const r = reply(heard);
+    setTimeout(() => { if (r === null) { endConvo(); speak("Later, choom.", false); } else speak(r); }, 600 + Math.random() * 500);
+  };
+  rec.onerror = (e) => { if (e.error === 'not-allowed') { say.textContent = 'Microphone is blocked. Allow it in Settings, then try again.'; endConvo(); } };
+  try { rec.start(); } catch { /* already running */ }
+}
+function startConvo() {
+  convo = true; talk.textContent = '■ End conversation';
+  speak(pickOne(["Yeah? I'm listening.", "Talk to me, choom.", "What's eating you?"]));
+}
+function endConvo() {
+  convo = false; talk.textContent = '◉ Talk to Shadow';
+  try { rec && rec.abort(); } catch { /* ok */ }
+  clearTimeout(silenceTimer);
+  if (mode !== 'speaking') setMode('idle');
+}
+talk.textContent = '◉ Talk to Shadow';
+talk.onclick = () => (convo ? endConvo() : startConvo());
+
+const LINES = [
+  "Evening. Three gigs due tomorrow, water's at forty eight of sixty four, and the bots squeezed four bucks out of the market on paper. Not bad. Not great either.",
+  "Dug through your ads. The ones with the printer actually running pulled twice the messages. Static photos? Dead weight.",
+  "Got a fix waiting on you. Small, tested, and I can roll it back if it bites. Your call.",
+];
+let line = 0;
+document.getElementById('speak').onclick = () => { speak(LINES[line], false); line = (line + 1) % LINES.length; };
 </script>
 </body>
 </html>
