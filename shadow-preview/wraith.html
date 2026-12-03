@@ -386,6 +386,7 @@ if (new URLSearchParams(location.search).get('api')) localStorage.setItem('shado
 let actx = null, analyser = null, abuf = null, playing = null;
 function unlockAudio() { // runs inside a tap: after this, iPhone lets Shadow's replies play on their own
   try {
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* older iOS */ } // play even with the ring switch on silent
     if (!actx) {
       actx = new (window.AudioContext || window.webkitAudioContext)();
       analyser = actx.createAnalyser(); analyser.fftSize = 512; analyser.connect(actx.destination);
@@ -417,6 +418,7 @@ async function speak(text, thenListen = true) {
     if (!r.ok) { let m = ''; try { m = (await r.json()).error || ''; } catch { /* no body */ } throw new Error(`voice ${r.status} ${m}`); }
     voiceNote('Voice: Johnny V2');
     if (!actx) unlockAudio();
+    if (actx.state !== 'running') await actx.resume();
     const buffer = await actx.decodeAudioData(await r.arrayBuffer());
     const words = text.split(' ');
     const src = actx.createBufferSource(); src.buffer = buffer; src.connect(analyser);
