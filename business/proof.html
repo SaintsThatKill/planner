@@ -162,40 +162,107 @@
   .note { text-align: center; font: .7rem var(--mono); color: var(--muted); margin-top: 16px; }
 </style>
 <style>
-  .wrap { max-width: 720px; margin: 0 auto; }
-  #art { width: 100%; display: block; border: 1px solid var(--border); background: #111; margin: 10px 0; }
+  .wrap { max-width: 900px; margin: 0 auto; padding: 0 10px 30px; }
   textarea { font-size: 16px; width: 100%; padding: 10px; background: rgba(var(--panel-rgb), .9); color: var(--text); border: 1px solid var(--border); font-family: var(--body); }
-  .btns { display: flex; gap: 8px; margin-top: 10px; } .btns button { flex: 1; padding: 14px; }
-  .done { text-align: center; font: 700 1.4rem var(--body); letter-spacing: .1em; color: var(--red); padding: 18px 0; }
+  .btns { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; } .btns button { flex: 1; padding: 13px; min-width: 130px; }
+  .bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between; margin: 8px 0; }
+  .prog { font: .8rem var(--mono); color: var(--muted); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; margin-top: 10px; }
+  .tile { border: 1px solid var(--border); background: rgba(var(--panel-rgb), .9); padding: 0; text-align: left; clip-path: none; cursor: pointer; display: flex; flex-direction: column; }
+  .tile .im { aspect-ratio: 1; background: #111 center/contain no-repeat; display: flex; align-items: center; justify-content: center; font: 700 1.2rem var(--mono); color: var(--muted); }
+  .tile .nm { font: .78rem var(--mono); padding: 6px 7px 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); text-transform: none; letter-spacing: 0; }
+  .tile .st { font: .7rem var(--mono); padding: 0 7px 7px; color: var(--muted); text-transform: none; letter-spacing: 0; }
+  .tile.approved { border-color: #3fd28a; } .tile.approved .st { color: #3fd28a; }
+  .tile.changes { border-color: var(--cyan); } .tile.changes .st { color: var(--cyan); }
+  .lb { position: fixed; inset: 0; z-index: 600; background: rgba(0,0,0,.92); display: flex; flex-direction: column; padding: calc(env(safe-area-inset-top) + 10px) 12px calc(env(safe-area-inset-bottom) + 12px); }
+  .lb[hidden] { display: none; }
+  .lb .top2 { display: flex; justify-content: space-between; align-items: center; gap: 8px; font: .85rem var(--mono); }
+  .lb .big { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; margin: 8px 0; }
+  .lb .big img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .lb .big iframe { width: 100%; height: 100%; border: 0; background: #fff; }
+  .lb .nav { display: flex; gap: 8px; } .lb .nav button { flex: 1; }
+  a.dl { color: var(--red); font: .8rem var(--mono); }
+  .done { text-align: center; font: 700 1.3rem var(--body); letter-spacing: .1em; color: var(--red); padding: 14px 0; }
 </style></head>
 <body><div class="wrap">
   <div class="top"><h1 class="glitch" data-text="Saints Print Studio"><span class="flowtext">Saints Print Studio</span></h1></div>
   <div class="card" style="margin-top:12px"><h2 id="ttl">Proof</h2>
-    <div class="t" id="who"></div><img id="art" alt="Artwork proof" />
+    <div class="t" id="who"></div>
     <div id="notes" style="margin:6px 0"></div>
+    <div class="bar"><span class="prog" id="prog"></span><button id="dlAll">⬇ Download all</button></div>
+    <div class="t">Tap any artwork to see it full size, approve it on its own, or ask for changes.</div>
+    <div class="grid" id="grid"></div>
     <div id="act">
-      <textarea id="cmt" rows="3" placeholder="Changes? Tell us what to fix (optional if approving)."></textarea>
-      <div class="btns"><button id="chg">Request changes</button><button class="primary" id="ok">Approve</button></div>
+      <textarea id="cmt" rows="2" placeholder="Note for us (optional)"></textarea>
+      <div class="btns"><button class="primary" id="okAll">Approve all remaining</button></div>
     </div>
     <div class="done" id="done" hidden></div>
   </div>
   <div class="note">Questions? Message us on Instagram @saintsprintstudio</div>
 </div>
+<div class="lb" id="lb" hidden>
+  <div class="top2"><span id="lbName"></span><button id="lbClose">✕</button></div>
+  <div class="big" id="lbBig"></div>
+  <div class="t" id="lbState" style="text-align:center"></div>
+  <textarea id="lbCmt" rows="2" placeholder="What should we change on this one?"></textarea>
+  <div class="btns"><button id="lbChg">Request changes</button><button class="primary" id="lbOk">Approve this one</button></div>
+  <div class="nav" style="margin-top:8px"><button id="lbPrev">‹ Prev</button><a class="dl" id="lbDl" href="#" style="align-self:center;padding:0 10px">⬇ Download</a><button id="lbNext">Next ›</button></div>
+</div>
+<script src="zip.js?v=1"></script>
 <script>
 const q = new URLSearchParams(location.search), API = 'https://the-net-production-5ad6b4b8.up.railway.app';
 const url = `${API}/proof/${encodeURIComponent(q.get('id') || '')}?t=${encodeURIComponent(q.get('t') || '')}`;
 const $ = (id) => document.getElementById(id);
-const finish = (status, comment) => { $('act').hidden = true; $('done').hidden = false; $('done').textContent = status === 'approved' ? 'Approved. We\'re printing it.' : `Changes requested${comment ? '' : ''}. We'll send a new proof.`; };
-fetch(url).then((r) => r.json()).then((p) => {
-  if (p.error) { $('ttl').textContent = 'Proof not found'; $('act').hidden = true; return; }
-  $('ttl').textContent = p.title || 'Proof'; $('who').textContent = p.client ? `For ${p.client}` : ''; $('art').src = p.image; $('notes').textContent = p.notes || '';
-  if (p.status === 'approved' || p.status === 'changes') finish(p.status, p.comment);
-}).catch(() => { $('ttl').textContent = 'Could not load the proof'; });
-async function send(action) {
-  $('ok').disabled = $('chg').disabled = true;
-  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, comment: $('cmt').value }) }).then((x) => x.json()).catch(() => ({}));
-  if (r.status) finish(r.status, $('cmt').value); else { $('ok').disabled = $('chg').disabled = false; alert('Something went wrong. Try again.'); }
+const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+let P = null, cur = 0;
+const LABEL = { sent: 'waiting', approved: '✓ approved', changes: '✏ changes asked' };
+function render() {
+  const arts = P.arts, ok = arts.filter((a) => a.status === 'approved').length, ch = arts.filter((a) => a.status === 'changes').length;
+  $('prog').textContent = `${arts.length} artwork${arts.length === 1 ? '' : 's'} · ${ok} approved${ch ? ` · ${ch} need changes` : ''}`;
+  $('grid').innerHTML = arts.map((a, i) => `<button class="tile ${a.status}" data-i="${i}"><div class="im" style="${a.thumb ? `background-image:url('${a.thumb}')` : ''}">${a.thumb ? '' : esc((a.name.split('.').pop() || 'file').toUpperCase())}</div><div class="nm">${esc(a.name)}</div><div class="st">${LABEL[a.status] || a.status}</div></button>`).join('');
+  const open = arts.filter((a) => a.status !== 'approved').length;
+  $('act').hidden = !open; $('okAll').textContent = arts.length === 1 ? 'Approve' : `Approve all remaining (${open})`;
+  $('done').hidden = open > 0; $('done').textContent = 'All approved. We\'re printing it.';
+  $('dlAll').hidden = !arts.some((a) => a.file);
 }
-$('ok').onclick = () => send('approve');
-$('chg').onclick = () => { if (!$('cmt').value.trim()) { $('cmt').focus(); $('cmt').placeholder = 'Tell us what to change'; return; } send('changes'); };
+function show(i) {
+  cur = (i + P.arts.length) % P.arts.length; const a = P.arts[cur];
+  $('lbName').textContent = `${cur + 1}/${P.arts.length} · ${a.name}`;
+  const isPdf = /pdf/i.test(a.type || '') || /\.pdf$/i.test(a.name);
+  $('lbBig').innerHTML = isPdf && a.file ? `<iframe src="${a.file}"></iframe>` : `<img src="${a.view || a.thumb || ''}" alt="">`;
+  $('lbState').textContent = a.status === 'approved' ? 'Approved' : a.status === 'changes' ? `Changes asked${a.comment ? `: "${a.comment}"` : ''}` : '';
+  $('lbCmt').value = ''; $('lbOk').hidden = a.status === 'approved'; $('lbChg').hidden = a.status === 'approved';
+  $('lbCmt').hidden = a.status === 'approved';
+  $('lbDl').hidden = !a.file; $('lbDl').onclick = (e) => { e.preventDefault(); download([a]); };
+  $('lb').hidden = false; document.body.style.overflow = 'hidden';
+}
+$('grid').addEventListener('click', (e) => { const t = e.target.closest('[data-i]'); if (t) show(Number(t.dataset.i)); });
+$('lbClose').onclick = () => { $('lb').hidden = true; document.body.style.overflow = ''; };
+$('lbPrev').onclick = () => show(cur - 1); $('lbNext').onclick = () => show(cur + 1);
+async function send(action, art, comment) {
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, art, comment }) }).then((x) => x.json()).catch(() => ({}));
+  if (!r.arts) { alert('Something went wrong. Try again.'); return false; }
+  for (const s of r.arts) { const a = P.arts.find((x) => x.id === s.id); if (a) { a.status = s.status; if (art === s.id || !art) a.comment = comment; } }
+  render(); return true;
+}
+$('lbOk').onclick = async () => { $('lbOk').disabled = true; if (await send('approve', P.arts[cur].id, $('lbCmt').value)) { const nx = P.arts.findIndex((a, i) => i > cur && a.status !== 'approved'); nx >= 0 ? show(nx) : $('lbClose').onclick(); } $('lbOk').disabled = false; };
+$('lbChg').onclick = async () => { if (!$('lbCmt').value.trim()) { $('lbCmt').focus(); $('lbCmt').placeholder = 'Tell us what to change'; return; } $('lbChg').disabled = true; if (await send('changes', P.arts[cur].id, $('lbCmt').value)) show(cur); $('lbChg').disabled = false; };
+$('okAll').onclick = async () => { $('okAll').disabled = true; await send('approve', null, $('cmt').value); $('okAll').disabled = false; };
+async function download(list) {
+  list = list.filter((a) => a.file); if (!list.length) return;
+  const b = $('dlAll'), was = b.textContent; b.disabled = true;
+  try {
+    const files = [];
+    for (let i = 0; i < list.length; i++) { b.textContent = `Getting ${i + 1}/${list.length}…`; files.push({ name: list[i].name, blob: await (await fetch(list[i].file)).blob() }); }
+    if (files.length === 1) await saveBlob(files[0].blob, files[0].name);
+    else { b.textContent = 'Zipping…'; await saveBlob(await makeZip(files), `${(P.title || 'artwork').replace(/[^\w -]+/g, '')}.zip`); }
+  } catch { alert('Download failed. Try again.'); }
+  finally { b.disabled = false; b.textContent = was; }
+}
+$('dlAll').onclick = () => download(P.arts);
+fetch(url).then((r) => r.json()).then((p) => {
+  if (p.error) { $('ttl').textContent = 'Proof not found'; $('act').hidden = true; $('dlAll').hidden = true; return; }
+  P = p; $('ttl').textContent = p.title || 'Proof'; $('who').textContent = p.client ? `For ${p.client}` : ''; $('notes').textContent = p.notes || '';
+  render();
+}).catch(() => { $('ttl').textContent = 'Could not load the proof'; });
 </script></body></html>

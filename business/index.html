@@ -290,14 +290,14 @@
     <section id="tab-proofs" hidden>
       <div class="card"><h2>Send a proof</h2>
         <form id="proofForm" class="fg">
-          <label class="f" style="grid-column:1/-1">Artwork image<input type="file" id="pimg" accept="image/*"></label>
+          <label class="f" style="grid-column:1/-1">Artwork (pick one or the whole batch, 30+ is fine)<input type="file" id="pimg" multiple accept="image/*,.pdf,.ai,.eps,.svg,.psd,.tif,.tiff"><span class="t" id="pcount"></span></label>
           <label class="f">Title<input id="ptitle" placeholder="3.5g Mylar bag, front"></label>
           <label class="f">Client<input id="pclient" placeholder="brand"></label>
           <label class="f" style="grid-column:1/-1">Order<select id="porder"></select></label>
           <label class="f" style="grid-column:1/-1">Note to client<textarea id="pnotes" rows="2" placeholder="Matte finish, 1000 qty"></textarea></label>
           <button class="primary" style="grid-column:1/-1">Make link &amp; send</button>
         </form>
-        <div class="t">They open the link, see the artwork, and tap Approve or Request changes. Approved orders move to Printing and you get a notification.</div>
+        <div class="t">One link for everything. They see every artwork, approve each one or all at once, ask for changes on any piece, and can download the files. When everything is approved the order moves to Printing and you get a notification. Tap ⬇ Files on a sent proof to grab the originals as a zip.</div>
       </div>
       <div class="card"><h2>Sent proofs</h2><div id="proofList"></div></div>
     </section>
@@ -317,6 +317,7 @@
   const tick = (now) => { const t = now - t0; if (t > 7000) ready = true; const e = 1 - Math.pow(1 - Math.min(t / 1800, 1), 2), p = ready ? e : Math.min(e, 0.92); bar.style.width = `${Math.max(4, p * 100)}%`; pct.textContent = `${Math.round(p * 100)}%`; if (p >= 1) { setTimeout(() => el.classList.add('leaving'), 150); setTimeout(() => el.remove(), 750); return; } requestAnimationFrame(tick); };
   requestAnimationFrame(tick); })();
 </script>
-<script src="app.js?v=6"></script>
+<script src="zip.js?v=1"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>

@@ -35,6 +35,22 @@ const items = async (c, extra = '') => (await sdb('GET', `items?collection=eq.${
 const addItem = async (c, data) => (await sdb('POST', 'items', { collection: c, data }, 'return=representation'))[0];
 const patchItem = (id, p) => sdb('POST', 'rpc/patch_item', { p_id: id, p_patch: p });
 const delItem = (id) => sdb('DELETE', `items?id=eq.${encodeURIComponent(id)}`);
+// Private file storage (bucket "studio", files under your user id): artwork originals and model files
+const uidOf = (token) => { try { return JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sub; } catch { return null; } };
+const safeName = (n) => String(n || 'file').replace(/[^\w.\- ]+/g, '_').replace(/\s+/g, '_').slice(-80);
+async function putFile(path, blob) {   // path without the user folder; returns the full storage path
+  const token = await plannerToken(); if (!token) throw new Error('Sign in first');
+  const full = `${uidOf(token)}/${path}`;
+  const r = await fetch(`${SB}/storage/v1/object/studio/${full.split('/').map(encodeURIComponent).join('/')}`, { method: 'POST', headers: { apikey: SB_KEY, Authorization: `Bearer ${token}`, 'Content-Type': blob.type || 'application/octet-stream', 'x-upsert': 'true' }, body: blob });
+  if (!r.ok) throw new Error(`Upload failed (${r.status}): ${(await r.json().catch(() => ({}))).message || ''}`);
+  return full;
+}
+async function getFile(full) {
+  const token = await plannerToken(); if (!token) throw new Error('Sign in first');
+  const r = await fetch(`${SB}/storage/v1/object/authenticated/studio/${full.split('/').map(encodeURIComponent).join('/')}`, { headers: { apikey: SB_KEY, Authorization: `Bearer ${token}` } });
+  if (!r.ok) throw new Error(`Download failed (${r.status})`);
+  return r.blob();
+}
 let settings = {};
 const getSettings = async () => { settings = (await sdb('GET', 'settings?select=data'))?.[0]?.data || {}; return settings; };
 const saveSettings = (p) => { settings = { ...settings, ...p }; return sdb('POST', 'rpc/patch_settings', { p_patch: p }); };
@@ -208,7 +224,13 @@ const calib = () => settings.bizCalib || {};
 const hm = (h) => { const m = Math.round(h * 60); return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`; };
 
 // ── Models tab ──
-let mesh = null, meshName = '';
+let mesh = null, meshName = '', meshFile = null;
+// What one print costs you: filament at your $/kg (from Supplies purchases, else typical) + printer time at your $/hr (Quote tab)
+function printCost(gramsEach, hours, material) {
+  const u = unitCostOf(material), rate = num(settings.bizQuoteDefaults?.rate, 1.5) || 0;
+  const mat = (gramsEach / 1000) * u.perKg, mach = hours * rate;
+  return { mat, mach, total: mat + mach, perKg: u.perKg, from: u.from, rate };
+}
 const val = (id, d) => { const v = String($(id).value).trim(); const n = Number(v); return v === '' || !Number.isFinite(n) ? d : n; }; // blank = the usual setting
 const optsFromForm = () => ({ infill: val('infill', 20), material: $('mat').value || 'PLA', walls: Math.max(1, val('walls', 2)), topBottom: Math.max(0, val('tb', 1.0)), extra: Math.max(0, val('extra', 0)), scale: Math.max(1, val('scale', 100)), units: $('units').value || 'mm', layer: Number($('layer').value) || 0.2, timelapse: $('lapse').checked, supports: $('sup').value || 'none' });
 function refreshEstimate() {
@@ -216,7 +238,9 @@ function refreshEstimate() {
   const o = optsFromForm(), g = grams(mesh, o);
   const one = printTime(mesh, o, 1), fit = perPlate(mesh, o), plate = printTime(mesh, o, fit);
   const hours = val('hrs', 0) || Math.round(one * 100) / 100;
-  $('est').innerHTML = `<div class="big">${g.grams.toFixed(1)} g · ${hm(val('hrs', 0) || one)}</div><div class="t">${o.material} · ${o.infill}% infill · ${o.layer} mm layers · ${g.supGrams ? `${SUPPORTS[o.supports].label.toLowerCase()} supports ${g.supGrams.toFixed(1)} g` : o.supports && o.supports !== 'none' ? 'no supports needed' : 'no supports'} · ${g.size.map((d) => d.toFixed(1)).join(' × ')} mm · ${mesh.triangles.toLocaleString()} triangles</div>
+  const c = printCost(g.grams, hours, o.material), cp = printCost(g.grams, plate / fit, o.material);
+  $('est').innerHTML = `<div class="big">${g.grams.toFixed(1)} g · ${hm(val('hrs', 0) || one)} · ${money(c.total)}</div>
+    <div class="t"><b>Cost to print one: ${money(c.total)}</b> = ${money(c.mat)} filament (${money(c.perKg)}/kg ${esc(o.material)}, ${c.from}) + ${money(c.mach)} printer time (${money(c.rate)}/hr)${fit > 1 ? ` · on a full plate ${money(cp.total)} each` : ''}. Log filament purchases in Supplies to use your real price.</div><div class="t">${o.material} · ${o.infill}% infill · ${o.layer} mm layers · ${g.supGrams ? `${SUPPORTS[o.supports].label.toLowerCase()} supports ${g.supGrams.toFixed(1)} g` : o.supports && o.supports !== 'none' ? 'no supports needed' : 'no supports'} · ${g.size.map((d) => d.toFixed(1)).join(' × ')} mm · ${mesh.triangles.toLocaleString()} triangles</div>
     <div class="t">Bambu A1: 1 piece ≈ ${hm(one)} · a full plate of ${fit} ≈ ${hm(plate)} (${hm(plate / fit)} each). Includes ~6 min prep${o.timelapse ? ' + timelapse' : ''} per plate.${calib().g || calib().t ? ' Tuned to your slicer.' : ''}</div>`;
   $('calRow').hidden = false;
   $('hrs').placeholder = hm(one);
@@ -228,7 +252,7 @@ $('stl').addEventListener('change', async (e) => {
   const f = e.target.files[0]; if (!f) return;
   $('est').innerHTML = '<div class="t">Reading the model…</div>';
   try {
-    const buf = await f.arrayBuffer(); mesh = parseMesh(buf, f.name); meshName = f.name.replace(/\.(stl|obj)$/i, '');
+    const buf = await f.arrayBuffer(); mesh = parseMesh(buf, f.name); meshFile = f; meshName = f.name.replace(/\.(stl|obj)$/i, '');
     if (!$('mname').value) $('mname').value = meshName;
     drawPreview(); refreshEstimate();
   } catch (err) { mesh = null; $('est').innerHTML = `<div class="t">${esc(err.message)}</div>`; }
@@ -281,16 +305,21 @@ $('saveModel').onclick = async () => {
   const o = optsFromForm(), g = grams(mesh, o);
   const fit = perPlate(mesh, o), one = printTime(mesh, o, 1), plate = printTime(mesh, o, fit);
   const hours = val('hrs', 0) || Math.round(one * 100) / 100;
-  const data = { name: $('mname').value.trim() || meshName || 'Model', grams: Math.round(g.grams * 10) / 10, hours, perPlate: fit, plateHours: Math.round(plate * 100) / 100, timeBy: val('hrs', 0) ? 'you' : 'A1 estimate', ...o, size: g.size.map((d) => Math.round(d * 10) / 10), solidCm3: Math.round(g.solidCm3 * 10) / 10, file: meshName, volumeMm3: mesh.volume, areaMm2: mesh.area };
-  try { await addItem('models', data); note(`Saved ${data.name}: ${data.grams} g.`); $('mname').value = ''; await loadModels(); renderQuoteModels(); } catch (err) { note(err.message); }
+  const c = printCost(g.grams, hours, o.material);
+  const data = { name: $('mname').value.trim() || meshName || 'Model', grams: Math.round(g.grams * 10) / 10, hours, costEach: Math.round(c.total * 100) / 100, filamentCost: Math.round(c.mat * 100) / 100, perPlate: fit, plateHours: Math.round(plate * 100) / 100, timeBy: val('hrs', 0) ? 'you' : 'A1 estimate', ...o, size: g.size.map((d) => Math.round(d * 10) / 10), solidCm3: Math.round(g.solidCm3 * 10) / 10, file: meshName, volumeMm3: mesh.volume, areaMm2: mesh.area };
+  try {
+    if (meshFile) { note('Saving the file…'); try { data.filePath = await putFile(`models/${today()}-${Math.random().toString(36).slice(2, 7)}-${safeName(meshFile.name)}`, meshFile); data.fileName = meshFile.name; } catch (err) { note(`File not stored (${err.message}); saving the numbers.`); } }
+    await addItem('models', data); note(`Saved ${data.name}: ${data.grams} g · ${money(data.costEach)} each.`); $('mname').value = ''; await loadModels(); renderQuoteModels(); } catch (err) { note(err.message); }
 };
 async function loadModels() {
   models = await items('models');
-  $('modelList').innerHTML = models.length ? models.map((m) => `<div class="row2"><span><b>${esc(m.name)}</b><div class="t">${m.grams} g · ${hm(m.hours)} each${m.perPlate ? ` · plate of ${m.perPlate} ≈ ${hm(m.plateHours)}` : ''} · ${esc(m.material)} ${m.infill}%${SUPPORTS[m.supports]?.fill ? ` · ${SUPPORTS[m.supports].label.toLowerCase()} supports` : ''} · ${(m.size || []).join(' × ')} mm</div></span>
-    <span class="acts"><button data-quote="${m.id}">Quote</button><button class="ghost" data-del="${m.id}">✕</button></span></div>`).join('')
+  $('modelList').innerHTML = models.length ? models.map((m) => `<div class="row2"><span><b>${esc(m.name)}</b><div class="t">${m.grams} g · ${hm(m.hours)} · <b>${money(m.costEach ?? printCost(m.grams, m.hours, m.material).total)}</b> each${m.perPlate ? ` · plate of ${m.perPlate} ≈ ${hm(m.plateHours)}` : ''} · ${esc(m.material)} ${m.infill}%${SUPPORTS[m.supports]?.fill ? ` · ${SUPPORTS[m.supports].label.toLowerCase()} supports` : ''} · ${(m.size || []).join(' × ')} mm</div></span>
+    <span class="acts"><button data-quote="${m.id}">Quote</button>${m.filePath ? `<button class="ghost" data-dl="${m.id}" title="Download ${esc(m.fileName || 'file')}">⬇</button>` : ''}<button class="ghost" data-del="${m.id}">✕</button></span></div>`).join('')
     : '<div class="t">No models yet. Upload an STL above.</div>';
 }
 $('modelList').addEventListener('click', async (e) => {
+  const dl = e.target.closest('[data-dl]');
+  if (dl) { const m = models.find((x) => x.id === dl.dataset.dl); dl.disabled = true; try { await saveBlob(await getFile(m.filePath), m.fileName || `${safeName(m.name)}.stl`); } catch (err) { note(err.message); } finally { dl.disabled = false; } return; }
   const q = e.target.closest('[data-quote]'), d = e.target.closest('[data-del]');
   if (q) { show('quote'); $('qmodel').value = q.dataset.quote; fillFromModel(); calc(); }
   if (d && d.dataset.sure) { await delItem(d.dataset.del); loadModels(); renderQuoteModels(); }
@@ -389,36 +418,70 @@ function renderProofOrders() {
   const open = orders.filter((o) => !['Shipped', 'Delivered'].includes(o.status));
   $('porder').innerHTML = `<option value="">No order</option>${open.map((o) => `<option value="${o.id}">${esc(o.item || [o.quantity && `${o.quantity}×`, o.product].filter(Boolean).join(' ') || 'Order')}${o.customer ? ` · ${esc(o.customer)}` : ''}</option>`).join('')}`;
 }
-async function shrink(file) {
-  const img = await createImageBitmap(file), k = Math.min(1, 1280 / Math.max(img.width, img.height));
+async function shrink(file, max = 1280, q = 0.82) {
+  const img = await createImageBitmap(file), k = Math.min(1, max / Math.max(img.width, img.height));
   const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
   c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-  return c.toDataURL('image/jpeg', 0.82);
+  return c.toDataURL('image/jpeg', q);
 }
+const dataUrlBlob = async (u) => (await fetch(u)).blob();
 const proofLink = (p) => `${location.origin}${location.pathname.replace(/[^/]*$/, '')}proof.html?id=${p.id}&t=${p.token}`;
+// One link for the whole order: every artwork gets a thumbnail, a full-size view and its original file in storage.
+$('pimg').addEventListener('change', () => { const n = $('pimg').files.length; $('pcount').textContent = n ? `${n} file${n === 1 ? '' : 's'} picked` : ''; });
 $('proofForm').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const f = $('pimg').files[0]; if (!f) return note('Add the artwork image.');
-  note('Making the proof…');
+  const files = [...$('pimg').files]; if (!files.length) return note('Add the artwork (one file or a whole batch).');
+  const btn = $('proofForm').querySelector('button.primary'); btn.disabled = true;
   try {
     const token = Array.from(crypto.getRandomValues(new Uint8Array(18)), (b) => b.toString(16).padStart(2, '0')).join('');
-    const data = { title: $('ptitle').value.trim() || 'Artwork proof', client: $('pclient').value.trim(), notes: $('pnotes').value.trim(), image: await shrink(f), token, status: 'sent', orderId: $('porder').value || null, date: today() };
+    const folder = `proofs/${today()}-${token.slice(0, 8)}`, arts = new Array(files.length);
+    let done = 0;
+    const one = async (f, i) => {
+      const id = `a${i + 1}`, name = f.name || `artwork-${i + 1}`;
+      let thumb = null, view = null;
+      try { thumb = await shrink(f, 360, 0.7); view = await putFile(`${folder}/${id}-view.jpg`, await dataUrlBlob(await shrink(f, 1800, 0.85))); } catch { /* PDF, AI, PSD: no preview in the browser, the original still goes */ }
+      const file = await putFile(`${folder}/${id}-${safeName(name)}`, f);
+      arts[i] = { id, name, type: f.type || '', size: f.size, thumb, view: view || null, file, status: 'sent', comment: '' };
+      done++; btn.textContent = `Uploading ${done}/${files.length}…`;
+    };
+    for (let i = 0; i < files.length; i += 3) await Promise.all(files.slice(i, i + 3).map((f, k) => one(f, i + k)));
+    const many = files.length > 1;
+    const data = { title: $('ptitle').value.trim() || (many ? `${files.length} artworks` : 'Artwork proof'), client: $('pclient').value.trim(), notes: $('pnotes').value.trim(), token, status: 'sent', orderId: $('porder').value || null, date: today(), folder, arts };
     const row = await addItem('proofs', data);
     if (data.orderId) await patchItem(data.orderId, { status: 'Proof sent' }).catch(() => {});
     const link = proofLink({ id: row.id, token });
-    $('proofForm').reset();
+    $('proofForm').reset(); $('pcount').textContent = '';
     if (navigator.share) navigator.share({ title: data.title, text: `Your proof from Saints Print Studio: ${data.title}`, url: link }).catch(() => {});
     else (navigator.clipboard?.writeText(link) || Promise.reject()).then(() => note('Link copied. Send it to your client.')).catch(() => note(link));
     loadProofs();
   } catch (err) { note(err.message); }
+  finally { btn.disabled = false; btn.textContent = 'Make link & send'; }
 });
 async function loadProofs() {
-  proofs = (await sdb('GET', 'items?collection=eq.proofs&select=id,data,created_at&order=created_at.desc&limit=30')).map((r) => ({ id: r.id, ...r.data, image: undefined, createdAt: r.created_at }));
-  const badge = { sent: '<em class="s">WAITING</em>', approved: '<em class="a">APPROVED</em>', changes: '<em>CHANGES</em>' };
-  $('proofList').innerHTML = proofs.length ? proofs.map((p) => `<div class="row2"><span><b>${esc(p.title)}</b> ${badge[p.status] || ''}<div class="t">${esc(p.client || '')} · ${p.date || ''}${p.comment ? ` · "${esc(p.comment)}"` : ''}</div></span>
-    <span class="acts"><button data-share="${p.id}">Send</button></span></div>`).join('') : '<div class="t">Proofs you send show here with the client\'s answer.</div>';
+  proofs = (await sdb('GET', 'items?collection=eq.proofs&select=id,data,created_at&order=created_at.desc&limit=40')).map((r) => ({ id: r.id, ...r.data, image: undefined, arts: (r.data.arts || []).map(({ thumb, ...x }) => x), hasImage: Boolean(r.data.image), createdAt: r.created_at }));
+  const badge = { sent: '<em class="s">WAITING</em>', partial: '<em class="s">IN PROGRESS</em>', approved: '<em class="a">APPROVED</em>', changes: '<em>CHANGES</em>' };
+  $('proofList').innerHTML = proofs.length ? proofs.map((p) => {
+    const n = p.arts.length, ok = p.arts.filter((x) => x.status === 'approved').length, fix = p.arts.filter((x) => x.status === 'changes');
+    return `<div class="row2"><span><b>${esc(p.title)}</b> ${badge[p.status] || ''}<div class="t">${esc(p.client || '')} · ${p.date || ''}${n > 1 ? ` · ${ok}/${n} approved` : ''}${p.comment && n <= 1 ? ` · "${esc(p.comment)}"` : ''}</div>
+      ${fix.length ? `<div class="t" style="color:var(--cyan)">${fix.slice(0, 6).map((x) => `${esc(x.name)}${x.comment ? `: "${esc(x.comment)}"` : ''}`).join('<br>')}${fix.length > 6 ? `<br>+${fix.length - 6} more` : ''}</div>` : ''}</span>
+    <span class="acts"><button data-share="${p.id}">Send</button>${n || p.hasImage ? `<button class="ghost" data-files="${p.id}">⬇ Files</button>` : ''}</span></div>`;
+  }).join('') : '<div class="t">Proofs you send show here with the client\'s answers.</div>';
 }
-$('proofList').addEventListener('click', (e) => {
+$('proofList').addEventListener('click', async (e) => {
+  const f = e.target.closest('[data-files]');
+  if (f) {
+    const p = proofs.find((x) => x.id === f.dataset.files); f.disabled = true;
+    try {
+      if (!p.arts.length) {   // old single-image proof: the picture is stored inline
+        const r = (await sdb('GET', `items?id=eq.${p.id}&select=data`))[0]; await saveBlob(await dataUrlBlob(r.data.image), `${safeName(p.title)}.jpg`); return;
+      }
+      const files = [];
+      for (let i = 0; i < p.arts.length; i++) { f.textContent = `${i + 1}/${p.arts.length}`; files.push({ name: p.arts[i].name, blob: await getFile(p.arts[i].file) }); }
+      if (files.length === 1) await saveBlob(files[0].blob, files[0].name);
+      else { f.textContent = 'Zipping'; await saveBlob(await makeZip(files), `${safeName(p.client ? `${p.client}-${p.title}` : p.title)}.zip`); }
+    } catch (err) { note(err.message); } finally { f.disabled = false; f.textContent = '⬇ Files'; }
+    return;
+  }
   const b = e.target.closest('[data-share]'); if (!b) return;
   const p = proofs.find((x) => x.id === b.dataset.share), link = proofLink(p);
   if (navigator.share) navigator.share({ title: p.title, url: link }).catch(() => {}); else (navigator.clipboard?.writeText(link) || Promise.reject()).then(() => note('Link copied.')).catch(() => note(link));
