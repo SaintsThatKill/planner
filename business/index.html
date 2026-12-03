@@ -202,6 +202,7 @@
   .pview { position: fixed; inset: 0; z-index: 700; background: rgba(0,0,0,.92); display: flex; flex-direction: column; padding: calc(env(safe-area-inset-top) + 10px) 12px calc(env(safe-area-inset-bottom) + 12px); }
   .pvtop { display: flex; justify-content: space-between; gap: 8px; align-items: center; font: .8rem var(--mono); color: var(--text); }
   .pvbig { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; } .pvbig img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .notifbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: .8rem; color: var(--muted); border: 1px dashed var(--border); padding: 8px 10px; margin: -4px 0 12px; } .notifbar span { flex: 1 1 200px; } .notifbar button { padding: 6px 10px; clip-path: none; font-size: .7rem; }
   .refgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; margin-top: 6px; }
   .ref { position: relative; border: 1px solid var(--border); background: #111; aspect-ratio: 1; overflow: hidden; }
   .ref img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -267,6 +268,7 @@
     <div class="top"><h1 class="glitch" data-text="Saints//Studio"><span class="flowtext">Saints//Studio</span></h1><div class="sys"><a href="../" style="color:var(--muted);font-size:.7rem">PLANNER</a> · <a href="../shadow/" style="color:var(--muted);font-size:.7rem">SHADOW</a></div></div>
     <form id="login" hidden><div class="t">Sign in with your planner login</div><input type="email" id="em" placeholder="email" autocomplete="username" required><input type="password" id="pw" placeholder="password" autocomplete="current-password" required><button class="primary">Sign in</button></form>
     <div class="tabs"><button data-tab="quote">Quote</button><button data-tab="library">Library</button><button data-tab="models">Models</button><button data-tab="supplies">Supplies</button><button data-tab="proofs">Proofs</button><button data-tab="ideas">Ideas</button><button data-tab="names">Names</button></div>
+    <div class="notifbar" id="notifBar" hidden><span>🔔 Get proof approvals and Studio alerts as <b>Studio</b> notifications on this phone.</span><button id="notifOn">Turn on</button><button class="ghost" id="notifX">✕</button></div>
 
     <section id="tab-quote">
       <div class="card"><h2>Quote calculator</h2>
@@ -308,6 +310,8 @@
         <label class="f">STL or OBJ file<input type="file" id="stl" accept=".stl,.obj,model/stl,application/sla,application/octet-stream"></label>
         <canvas id="pv" width="360" height="360"></canvas>
         <div id="est"><div class="t">Upload a model to get its weight in grams.</div></div>
+        <button id="bambuSlice" hidden style="width:100%;margin:8px 0">🎯 Get Bambu's exact numbers</button>
+        <div id="bambuRes" class="t"></div>
         <div class="fg">
           <label class="f" style="grid-column:1/-1">Infill <span id="infillV">20%</span><input id="infill" type="range" min="0" max="100" step="5" value="20"></label>
           <label class="f">Material<select id="mat"></select></label>
@@ -419,6 +423,6 @@
   requestAnimationFrame(tick); })();
 </script>
 <script src="zip.js?v=1"></script>
-<script src="app.js?v=24"></script>
+<script src="app.js?v=27"></script>
 </body>
 </html>

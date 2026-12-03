@@ -247,7 +247,7 @@ function refreshEstimate() {
     <div class="t">Bambu A1: 1 piece ≈ ${hm(one)} · a full plate of ${fit} ≈ ${hm(plate)} (${hm(plate / fit)} each). Includes ~6 min prep${o.timelapse ? ' + timelapse' : ''} per plate.${calib().g || calib().t ? ' Tuned to your slicer.' : ''}</div>`;
   $('calRow').hidden = false;
   $('hrs').placeholder = hm(one); $('sgr').placeholder = `${grams(mesh, o).grams.toFixed(1)} (estimate)`;
-  $('saveModel').disabled = false;
+  $('saveModel').disabled = false; $('bambuSlice').hidden = !meshFile;
 }
 ['infill', 'mat', 'walls', 'tb', 'extra', 'scale', 'units', 'hrs', 'sgr', 'layer', 'lapse', 'sup'].forEach((id) => $(id).addEventListener('input', refreshEstimate));
 $('infill').addEventListener('input', () => { $('infillV').textContent = `${$('infill').value}%`; });
@@ -255,7 +255,7 @@ $('stl').addEventListener('change', async (e) => {
   const f = e.target.files[0]; if (!f) return;
   $('est').innerHTML = '<div class="t">Reading the model…</div>';
   try {
-    const buf = await f.arrayBuffer(); mesh = parseMesh(buf, f.name); meshFile = f; meshName = f.name.replace(/\.(stl|obj)$/i, '');
+    const buf = await f.arrayBuffer(); mesh = parseMesh(buf, f.name); meshFile = f; $('sgr').value = ''; $('hrs').value = ''; $('bambuRes').textContent = ''; meshName = f.name.replace(/\.(stl|obj)$/i, '');
     if (!$('mname').value) $('mname').value = meshName;
     drawPreview(); refreshEstimate();
   } catch (err) { mesh = null; $('est').innerHTML = `<div class="t">${esc(err.message)}</div>`; }
@@ -383,8 +383,9 @@ $('makeOrder').onclick = async () => {
 };
 async function loadQuotes() {
   const qs = (await items('quotes')).slice(0, 8);
-  $('quoteList').innerHTML = qs.length ? qs.map((q) => `<div class="row2"><span><b>${q.qty} × ${esc(q.model)}</b>${q.client ? ` · ${esc(q.client)}` : ''}<div class="t">${q.date} · ${money(q.price)} (${money(q.each)} each) · ${q.totalGrams} g</div></span></div>`).join('') : '<div class="t">Saved quotes show here.</div>';
+  $('quoteList').innerHTML = qs.length ? qs.map((q) => `<div class="row2"><span><b>${q.qty} × ${esc(q.model)}</b>${q.client ? ` · ${esc(q.client)}` : ''}<div class="t">${q.date} · ${money(q.price)} (${money(q.each)} each) · ${q.totalGrams} g</div></span><span class="acts"><button class="ghost" data-qdel="${q.id}" title="Delete quote">🗑</button></span></div>`).join('') : '<div class="t">Saved quotes show here.</div>';
 }
+$('quoteList').addEventListener('click', async (e) => { const b = e.target.closest('[data-qdel]'); if (!b) return; if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Tap again'; return; } await delItem(b.dataset.qdel); loadQuotes(); });
 
 // ── Supplies tab ──
 function stock() {
@@ -483,7 +484,7 @@ async function loadProofs() {
     const strip = n ? `<div class="pstrip">${p.arts.slice(0, 8).map((x, i) => `<button class="pth ${x.status}" data-pv="${p.id}" data-pi="${i}" title="${esc(x.name)}">${x.thumb ? `<img src="${x.thumb}" alt="">` : `<span>${esc((x.name.split('.').pop() || '').toUpperCase())}</span>`}</button>`).join('')}${n > 8 ? `<span class="t">+${n - 8}</span>` : ''}</div>` : '';
     return `<div class="row2" style="flex-wrap:wrap"><span style="flex:1 1 100%">${strip}</span><span><b>${esc(p.title)}</b> ${badge[p.status] || ''}<div class="t">${esc(p.client || '')} · ${p.date || ''}${n > 1 ? ` · ${ok}/${n} approved` : ''}${p.comment && n <= 1 ? ` · "${esc(p.comment)}"` : ''}</div>
       ${fix.length ? `<div class="t" style="color:var(--cyan)">${fix.slice(0, 6).map((x) => `${esc(x.name)}${x.comment ? `: "${esc(x.comment)}"` : ''}`).join('<br>')}${fix.length > 6 ? `<br>+${fix.length - 6} more` : ''}</div>` : ''}</span>
-    <span class="acts"><button data-share="${p.id}">Send</button>${n || p.hasImage ? `<button class="ghost" data-files="${p.id}">⬇ Files</button>` : ''}</span></div>`;
+    <span class="acts"><button data-share="${p.id}">Send</button><button class="ghost" data-pdel="${p.id}" title="Delete this proof and its files">🗑</button>${n || p.hasImage ? `<button class="ghost" data-files="${p.id}">⬇ Files</button>` : ''}</span></div>`;
   }).join('') : '<div class="t">Proofs you send show here with the client\'s answers.</div>';
 }
 // Tap a thumbnail to see the full artwork
@@ -494,7 +495,18 @@ async function viewArt(p, i) {
   box.querySelector('button').onclick = () => box.remove(); box.onclick = (e) => { if (e.target === box) box.remove(); };
   try { const blob = await getFile(x.view || x.file); if (/image/.test(blob.type) || x.view) box.querySelector('img').src = URL.createObjectURL(blob); } catch { /* keep the thumbnail */ }
 }
+async function dropFiles(paths) {   // remove files from your private storage
+  const token = await plannerToken(); if (!token || !paths.length) return;
+  await fetch(`${SB}/storage/v1/object/studio`, { method: 'DELETE', headers: { apikey: SB_KEY, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: paths }) }).catch(() => {});
+}
 $('proofList').addEventListener('click', async (e) => {
+  const del = e.target.closest('[data-pdel]');
+  if (del) {
+    if (!del.dataset.sure) { del.dataset.sure = '1'; del.textContent = 'Tap again'; return; }
+    const p = proofs.find((x) => x.id === del.dataset.pdel); del.disabled = true;
+    await delItem(p.id); dropFiles(p.arts.flatMap((x) => [x.file, x.view].filter((s) => s && !String(s).startsWith('data:'))));
+    loadProofs(); return;
+  }
   const pv = e.target.closest('[data-pv]'); if (pv) { const p = proofs.find((x) => x.id === pv.dataset.pv); if (p.hasImage && !p.arts.length) return; return viewArt(p, +pv.dataset.pi); }
   const f = e.target.closest('[data-files]');
   if (f) {
@@ -584,6 +596,21 @@ $('ideaList').addEventListener('click', async (e) => {
   if (f) { if (!f.dataset.sure) { f.dataset.sure = '1'; f.textContent = 'Tap again to delete'; return; } await forgetIdeas([idea]); }
 });
 
+// ── Real Bambu Studio slice (the slicer service runs Bambu Studio on the server) ──
+let slicedPath = null;
+$('bambuSlice').onclick = async () => {
+  if (!meshFile) return;
+  const b = $('bambuSlice'), out = $('bambuRes'), o = optsFromForm(); b.disabled = true;
+  try {
+    if (!slicedPath || slicedPath.file !== meshFile) { b.textContent = 'Uploading the file…'; slicedPath = { file: meshFile, path: await putFile(`slice/${today()}-${Math.random().toString(36).slice(2, 7)}-${safeName(meshFile.name)}`, meshFile) }; }
+    b.textContent = 'Bambu Studio is slicing… (10-60 s)';
+    const j = await studioCall('/shadow/slice', { paths: [slicedPath.path], opts: { infill: o.infill, walls: o.walls, layer: o.layer, topBottom: o.topBottom, supports: o.supports || 'none', pattern: 'triangles' } });
+    const h = j.seconds / 3600;
+    $('sgr').value = j.grams.toFixed(2); $('hrs').value = h.toFixed(3); refreshEstimate();
+    out.innerHTML = `<b>Bambu Studio: ${j.grams.toFixed(2)} g · ${hm(h)}</b>${j.plates?.[0]?.support ? ' (supports included)' : ''} · ${o.infill}% triangles, ${o.walls} walls, ${o.layer} mm. Filled in above, so saving and quoting use Bambu's numbers.${j.version ? ` <span style="opacity:.6">(Bambu Studio ${esc(j.version)})</span>` : ''}`;
+  } catch (err) { out.textContent = `Bambu slice didn't work: ${err.message}. The estimate above still works.`; }
+  finally { b.disabled = false; b.textContent = '🎯 Get Bambu\'s exact numbers'; }
+};
 // ── Bambu slice import: read the exact grams/time Bambu Studio wrote into a sliced file ──
 async function unzipEntries(buf) {   // tiny ZIP reader (stored + deflate) for .3mf files
   const u8 = new Uint8Array(buf), dv = new DataView(buf); let e = u8.length - 22;
@@ -1002,6 +1029,28 @@ async function loadAll() {
 $('mat').innerHTML = $('qmat').innerHTML = Object.keys(FILAMENTS).map((k) => `<option>${k}</option>`).join('');
 show((() => { try { return localStorage.getItem('biz-tab') || 'quote'; } catch { return 'quote'; } })());
 loadAll();
+
+// ── Studio's own notifications (so proof approvals show up as Studio, not the planner) ──
+const b64ToBytes = (s) => { const p = '='.repeat((4 - (s.length % 4)) % 4), raw = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(raw, (c) => c.charCodeAt(0)); };
+async function notifState() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return 'unsupported';
+  try { const reg = await navigator.serviceWorker.ready; return (await reg.pushManager.getSubscription()) ? 'on' : 'off'; } catch { return 'off'; }
+}
+(async () => {
+  const st = await notifState();
+  if (st === 'off' && localStorage.getItem('studio-notif-x') !== '1') $('notifBar').hidden = false;
+})();
+$('notifX').onclick = () => { localStorage.setItem('studio-notif-x', '1'); $('notifBar').hidden = true; };
+$('notifOn').onclick = async () => {
+  const b = $('notifOn'); b.disabled = true; b.textContent = 'Turning on…';
+  try {
+    if (await Notification.requestPermission() !== 'granted') throw new Error('Notifications are blocked. Allow them in Settings › Notifications › Studio.');
+    const key = (await sdb('GET', 'net_status?id=eq.9&select=data'))?.[0]?.data?.vapid_public; if (!key) throw new Error('Server key missing');
+    const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(key) }), json = sub.toJSON();
+    await sdb('POST', 'push_subs?on_conflict=endpoint', { endpoint: json.endpoint, sub: json, device: navigator.userAgent.slice(0, 120), app: 'studio' }, 'resolution=merge-duplicates,return=minimal');
+    $('notifBar').innerHTML = '<span>🔔 Studio notifications are on.</span>'; setTimeout(() => { $('notifBar').hidden = true; }, 2500);
+  } catch (err) { b.disabled = false; b.textContent = 'Turn on'; $('notifBar').querySelector('span').textContent = err.message; }
+};
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((r) => r.update()).catch(() => {});
 // update myself when a new version is published
 (() => {
