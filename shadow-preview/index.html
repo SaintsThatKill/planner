@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="theme-color" content="#05030a" />
+<title>SHADOW // preview</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #05030a; --panel: rgba(14, 8, 22, 0.88); --border: #3a1530; --text: #ecdfe6; --muted: #8f7488;
+    --red: #ff3a46; --cyan: #5ef2ff; --yellow: #f4e600; --violet: #b14bff;
+    --mono: 'Share Tech Mono', ui-monospace, monospace; --body: 'Rajdhani', system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 500 16px/1.4 var(--body); }
+  body { padding: calc(env(safe-area-inset-top) + 14px) 14px calc(env(safe-area-inset-bottom) + 24px);
+    background: radial-gradient(ellipse 90% 55% at 50% 22%, #2a0b26 0%, #0c0412 55%, var(--bg) 100%) fixed; }
+  body::after { content: ''; position: fixed; inset: 0; pointer-events: none;
+    background: repeating-linear-gradient(0deg, rgba(0,0,0,.18) 0 1px, transparent 1px 3px); }
+  .top { display: flex; justify-content: space-between; align-items: baseline; max-width: 980px; margin: 0 auto; }
+  h1 { margin: 0; font: 700 1.7rem var(--body); letter-spacing: .3em; color: var(--red); text-shadow: 0 0 14px rgba(255,58,70,.5); }
+  .sys { font: .72rem var(--mono); color: var(--cyan); letter-spacing: .12em; }
+  .badge { font: .65rem var(--mono); color: var(--yellow); border: 1px solid rgba(244,230,0,.5); padding: 1px 6px; letter-spacing: .1em; }
+  .stage { position: relative; max-width: 980px; margin: 6px auto 0; display: grid; place-items: center; }
+  canvas { width: min(78vw, 360px); height: min(78vw, 360px); display: block; }
+  .state { font: .8rem var(--mono); letter-spacing: .25em; color: var(--cyan); text-transform: uppercase; height: 1.2em; }
+  .say { max-width: 560px; min-height: 2.8em; text-align: center; margin: 6px auto 10px; color: var(--text); font-size: 1.02rem; }
+  .say b { color: var(--cyan); font-weight: 600; }
+  .controls { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+  button { font: 700 .85rem var(--body); letter-spacing: .14em; text-transform: uppercase; color: var(--text);
+    background: rgba(20,8,24,.9); border: 1px solid var(--border); padding: 10px 16px; cursor: pointer; }
+  button.talk { background: var(--red); color: #1a0508; border-color: var(--red); box-shadow: 0 0 18px rgba(255,58,70,.45); min-width: 170px; }
+  button:active { transform: scale(.97); }
+  .grid { max-width: 980px; margin: 18px auto 0; display: grid; gap: 10px; grid-template-columns: 1fr; }
+  @media (min-width: 760px) { .grid { grid-template-columns: 1fr 1fr; } .wide { grid-column: 1 / -1; } }
+  .card { background: var(--panel); border: 1px solid var(--border); border-top: 2px solid var(--red); padding: 12px 14px; }
+  .card h2 { margin: 0 0 8px; font: 700 .85rem var(--body); letter-spacing: .22em; text-transform: uppercase; color: var(--red); display: flex; justify-content: space-between; }
+  .card h2 span { color: var(--muted); font: .7rem var(--mono); letter-spacing: .05em; text-transform: none; }
+  .row { display: grid; grid-template-columns: 58px 1fr; gap: 8px; padding: 6px 0; border-bottom: 1px dashed rgba(255,255,255,.07); font-size: .95rem; }
+  .row:last-child { border-bottom: 0; }
+  .t { font: .72rem var(--mono); color: var(--muted); padding-top: 2px; }
+  .tag { font: .65rem var(--mono); padding: 0 5px; margin-right: 6px; border: 1px solid; }
+  .tg { color: var(--cyan); } .tn { color: var(--yellow); } .tb { color: var(--violet); } .tr { color: var(--red); }
+  .apps { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .app { border: 1px solid var(--border); padding: 8px 10px; background: rgba(0,0,0,.25); }
+  .app b { display: block; font: 700 .75rem var(--body); letter-spacing: .18em; text-transform: uppercase; }
+  .app .v { font: 1.05rem var(--mono); color: var(--cyan); }
+  .app .s { font: .72rem var(--mono); color: var(--muted); }
+  .ok::before { content: '● '; color: var(--cyan); } .warn::before { content: '● '; color: var(--yellow); }
+  .appr { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 0; }
+  .appr button { padding: 6px 10px; font-size: .7rem; }
+  .appr .yes { background: var(--yellow); color: #111; border-color: var(--yellow); }
+  .bar { height: 6px; background: rgba(255,255,255,.07); margin: 6px 0 4px; }
+  .bar i { display: block; height: 100%; width: 31%; background: var(--cyan); box-shadow: 0 0 10px var(--cyan); }
+  .note { text-align: center; font: .7rem var(--mono); color: var(--muted); margin-top: 16px; }
+</style>
+</head>
+<body>
+  <div class="top">
+    <h1>SHADOW</h1>
+    <div><span class="badge">PREVIEW</span> <span class="sys" id="clock"></span></div>
+  </div>
+
+  <div class="stage">
+    <canvas id="orb" width="720" height="720" aria-label="Shadow's orb"></canvas>
+    <div class="state" id="state">idle</div>
+    <div class="say" id="say">Good evening. Tap <b>Speak</b> to hear me.</div>
+    <div class="controls">
+      <button class="talk" id="talk">◉ Hold to talk</button>
+      <button id="speak">▶ Speak</button>
+      <button id="voices">Voice: auto</button>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Activity <span>newest first</span></h2>
+      <div class="row"><span class="t">10:41p</span><span><span class="tag tg">GRUB</span>Logged 16 oz water · 48/64 today</span></div>
+      <div class="row"><span class="t">9:12p</span><span><span class="tag tb">GIGS</span>Marked "Mylar bag proof" done</span></div>
+      <div class="row"><span class="t">8:30p</span><span><span class="tag tn">NET</span>Opened 6 paper trades (trend bot)</span></div>
+      <div class="row"><span class="t">7:05p</span><span><span class="tag tr">FIX</span>Found a rounding glitch on Trades → fixed after your OK</span></div>
+    </div>
+
+    <div class="card">
+      <h2>Approvals <span>1 waiting</span></h2>
+      <div class="appr"><span>Water reminders skip after 9 PM: make the cutoff follow your water "to" time</span><span><button class="yes">Approve</button></span></div>
+      <div class="bar"></div>
+      <div class="t">Every change can be rolled back.</div>
+    </div>
+
+    <div class="card wide">
+      <h2>Apps at a glance</h2>
+      <div class="apps">
+        <div class="app"><b>Planner</b><span class="v">3 gigs</span><div class="s ok">due today · 48/64 oz</div></div>
+        <div class="app"><b>The Net</b><span class="v">+$4.20</span><div class="s ok">paper · 24h · data OK</div></div>
+        <div class="app"><b>Business</b><span class="v">2 leads</span><div class="s warn">white ink low</div></div>
+        <div class="app"><b>Music</b><span class="v">—</span><div class="s">coming later</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Briefings <span>every other day</span></h2>
+      <div class="row"><span class="t">Today</span><span>Ads with the finished bag in hand got 2× the messages last month. Try 3 new hooks this week?</span></div>
+      <div class="row"><span class="t">Mon</span><span>Kalshi added more price levels to hourly BTC: more chances for the math engine.</span></div>
+    </div>
+
+    <div class="card">
+      <h2>Learned <span>memory + playbooks</span></h2>
+      <div class="row"><span class="t">Goal</span><span>Grow Saints Print Studio leads from Instagram</span></div>
+      <div class="row"><span class="t">Ads</span><span>Short videos of the printer running beat static photos</span></div>
+      <div class="row"><span class="t">Net</span><span>BTC needs ≈1.8% to break even on short trades</span></div>
+    </div>
+
+    <div class="card wide">
+      <h2>Costs <span>Claude API this month</span></h2>
+      <div class="bar"><i></i></div>
+      <div class="t">$15.40 of your $50 limit</div>
+    </div>
+  </div>
+  <div class="note">Preview with sample data · the real app connects to your planner, The Net and business data</div>
+
+<script>
+// ── Clock ──
+const clock = document.getElementById('clock');
+setInterval(() => { clock.textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }); }, 1000);
+
+// ── The orb: idle pulse, listening ripple, glitch bursts while speaking ──
+const cv = document.getElementById('orb'), g = cv.getContext('2d');
+const W = cv.width, C = W / 2, R = W * 0.26;
+let mode = 'idle', energy = 0, glitch = 0, t0 = performance.now();
+const stateEl = document.getElementById('state');
+const setMode = (m) => { mode = m; stateEl.textContent = m; };
+
+function drawOrb(t) {
+  const s = (t - t0) / 1000;
+  g.clearRect(0, 0, W, W);
+  energy *= 0.92; glitch *= 0.86;
+  const base = mode === 'speaking' ? 0.55 : mode === 'listening' ? 0.4 : mode === 'thinking' ? 0.3 : 0.15;
+  const pulse = base + Math.sin(s * (mode === 'idle' ? 1.2 : 3.2)) * 0.06 + energy * 0.5;
+  const r = R * (1 + pulse * 0.18);
+
+  // outer halo
+  const halo = g.createRadialGradient(C, C, r * 0.6, C, C, r * 2);
+  halo.addColorStop(0, `rgba(255,58,70,${0.18 + pulse * 0.25})`);
+  halo.addColorStop(0.5, `rgba(177,75,255,${0.08 + pulse * 0.12})`);
+  halo.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = halo; g.beginPath(); g.arc(C, C, r * 2, 0, Math.PI * 2); g.fill();
+
+  // rotating rings
+  g.lineWidth = 3;
+  for (let i = 0; i < 3; i++) {
+    g.strokeStyle = i === 1 ? `rgba(94,242,255,${0.35 + energy * 0.5})` : `rgba(255,58,70,${0.45 + energy * 0.4})`;
+    g.setLineDash([18 + i * 10, 14 + i * 6]);
+    g.lineDashOffset = -s * (40 + i * 25) * (i % 2 ? -1 : 1);
+    g.beginPath(); g.arc(C, C, r * (1.25 + i * 0.16), 0, Math.PI * 2); g.stroke();
+  }
+  g.setLineDash([]);
+
+  // core with RGB split when glitching
+  const split = glitch * 26;
+  const core = (dx, color) => {
+    const grd = g.createRadialGradient(C + dx - r * 0.3, C - r * 0.3, r * 0.1, C + dx, C, r);
+    grd.addColorStop(0, color[0]); grd.addColorStop(0.55, color[1]); grd.addColorStop(1, color[2]);
+    g.fillStyle = grd; g.beginPath(); g.arc(C + dx, C, r, 0, Math.PI * 2); g.fill();
+  };
+  g.globalCompositeOperation = 'lighter';
+  if (split > 0.5) {
+    core(-split, ['rgba(94,242,255,.55)', 'rgba(0,120,160,.25)', 'rgba(0,0,0,0)']);
+    core(split, ['rgba(255,58,70,.6)', 'rgba(140,0,40,.3)', 'rgba(0,0,0,0)']);
+  }
+  core(0, ['rgba(255,200,210,.95)', 'rgba(255,58,70,.75)', 'rgba(60,0,30,.9)']);
+  g.globalCompositeOperation = 'source-over';
+
+  // inner waveform while speaking / listening
+  if (mode !== 'idle') {
+    g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 3; g.beginPath();
+    for (let x = -r * 0.7; x <= r * 0.7; x += 6) {
+      const a = (mode === 'thinking' ? 0.15 : 0.35 + energy) * r * 0.25;
+      const y = Math.sin(x * 0.045 + s * 9) * a * Math.cos(x / (r * 0.7) * Math.PI / 2) * (0.6 + Math.random() * 0.4 * energy);
+      x === -r * 0.7 ? g.moveTo(C + x, C + y) : g.lineTo(C + x, C + y);
+    }
+    g.stroke();
+  }
+
+  // glitch slices: copy horizontal bands sideways
+  if (glitch > 0.08) {
+    const bands = 3 + Math.floor(glitch * 6);
+    for (let i = 0; i < bands; i++) {
+      const y = C - r * 1.4 + Math.random() * r * 2.8, h = 4 + Math.random() * 22 * glitch;
+      const dx = (Math.random() - 0.5) * 70 * glitch;
+      try { g.drawImage(cv, 0, y, W, h, dx, y, W, h); } catch { /* ignore */ }
+    }
+    if (Math.random() < glitch * 0.5) { g.fillStyle = `rgba(94,242,255,${0.25 * glitch})`; g.fillRect(0, C - r + Math.random() * r * 2, W, 2); }
+  }
+
+  // scanline over the orb
+  g.fillStyle = 'rgba(255,255,255,0.05)';
+  g.fillRect(C - r * 1.6, C - r * 1.6 + ((s * 120) % (r * 3.2)), r * 3.2, 3);
+  requestAnimationFrame(drawOrb);
+}
+requestAnimationFrame(drawOrb);
+
+// ── Free built-in voice, tuned deep and slow ──
+const say = document.getElementById('say');
+const PREFER = ['Daniel', 'Arthur', 'Aaron', 'Fred', 'Rocko', 'Reed', 'Ralph', 'Gordon', 'Alex', 'Google UK English Male'];
+let voices = [], pick = -1;
+const loadVoices = () => { voices = (speechSynthesis.getVoices() || []).filter((v) => /^en/i.test(v.lang)); };
+if ('speechSynthesis' in window) { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
+function chosenVoice() {
+  if (pick >= 0 && voices[pick]) return voices[pick];
+  for (const name of PREFER) { const v = voices.find((x) => x.name.includes(name)); if (v) return v; }
+  return voices[0];
+}
+document.getElementById('voices').onclick = (e) => {
+  loadVoices();
+  if (!voices.length) { e.target.textContent = 'Voice: none found'; return; }
+  pick = (pick + 1) % voices.length;
+  e.target.textContent = `Voice: ${voices[pick].name.split(' (')[0]}`;
+};
+
+const LINES = [
+  'Good evening. Three gigs are due tomorrow. Water is at forty eight of sixty four ounces. And the bots are up four dollars and twenty cents on paper today.',
+  'I found a pattern in your ads. Videos of the printer in motion brought in twice as many messages. Shall I draft three new hooks?',
+  'One fix is waiting for your approval. It is small, it is tested, and it can be undone.',
+];
+let line = 0;
+function speak(text) {
+  if (!('speechSynthesis' in window)) { say.textContent = text; return; }
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  const v = chosenVoice(); if (v) u.voice = v;
+  u.pitch = 0.55; u.rate = 0.88; u.volume = 1;
+  const words = text.split(' ');
+  setMode('thinking');
+  u.onstart = () => { setMode('speaking'); glitch = 1; };
+  u.onboundary = (e) => {
+    energy = Math.min(1, energy + 0.6); glitch = Math.max(glitch, 0.35 + Math.random() * 0.65);
+    const i = text.slice(0, e.charIndex).split(' ').length;
+    say.innerHTML = words.map((w, k) => (k < i ? `<b>${w}</b>` : w)).join(' ');
+  };
+  u.onend = () => { setMode('idle'); say.innerHTML = `<b>${text}</b>`; };
+  // fallback pulses when the voice gives no word events
+  let k = 0; const fb = setInterval(() => { if (mode !== 'speaking') return clearInterval(fb); if (++k % 3 === 0) { energy = Math.min(1, energy + 0.4); glitch = Math.max(glitch, 0.3); } }, 120);
+  speechSynthesis.speak(u);
+}
+document.getElementById('speak').onclick = () => { speak(LINES[line]); line = (line + 1) % LINES.length; };
+
+const talk = document.getElementById('talk');
+const startListen = (e) => { e.preventDefault(); setMode('listening'); talk.textContent = '◉ Listening…'; };
+const stopListen = () => {
+  if (mode !== 'listening') return;
+  talk.textContent = '◉ Hold to talk'; setMode('thinking');
+  setTimeout(() => speak('In the real app, I would act on what you just said. This preview only shows how I look and sound.'), 700);
+};
+talk.addEventListener('pointerdown', startListen); talk.addEventListener('pointerup', stopListen); talk.addEventListener('pointerleave', stopListen);
+setInterval(() => { if (mode === 'listening') energy = Math.min(1, energy + 0.25 * Math.random()); }, 90);
+</script>
+</body>
+</html>
