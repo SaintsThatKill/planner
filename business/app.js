@@ -50,7 +50,7 @@ $('login').addEventListener('submit', async (e) => {
 });
 
 // ── Tabs ──
-const TABS = ['quote', 'models', 'supplies', 'proofs'];
+const TABS = ['quote', 'models', 'supplies', 'proofs', 'ideas'];
 function show(tab) {
   for (const t of TABS) { $(`tab-${t}`).hidden = t !== tab; document.querySelector(`[data-tab="${t}"]`).classList.toggle('active', t === tab); }
   try { localStorage.setItem('biz-tab', tab); } catch { /* fine */ }
@@ -304,6 +304,39 @@ $('proofList').addEventListener('click', (e) => {
   if (navigator.share) navigator.share({ title: p.title, url: link }).catch(() => {}); else (navigator.clipboard?.writeText(link) || Promise.reject()).then(() => note('Link copied.')).catch(() => note(link));
 });
 
+// ── Ideas: Shadow pitches new stash jars with mockups ──
+let ideas = [];
+const svgSrc = (svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg || '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"/>')}`;
+function renderIdeas() {
+  $('ideaList').innerHTML = ideas.map((i) => `<div class="card"><h2>${esc(i.name)} <span>${esc(i.price || '')}</span></h2>
+    <div class="idea"><img src="${svgSrc(i.svg)}" alt="Mockup of ${esc(i.name)}"><div>
+      <div>${esc(i.pitch || '')}</div>
+      <ul>${(i.features || []).map((f) => `<li>${esc(f)}</li>`).join('')}</ul>
+      <div class="spec">${esc(i.size || '')}${i.holds ? ` · holds ${esc(i.holds)}` : ''}${i.print ? ` · ${esc(i.print.material || '')} ${esc(i.print.infill || '')} · ${esc(i.print.supports || '')}${i.print.grams ? ` · ~${esc(i.print.grams)} g` : ''}${i.print.hours ? ` · ~${esc(i.print.hours)} h` : ''}` : ''}</div>
+      ${i.why ? `<div class="t" style="margin-top:4px">${esc(i.why)}</div>` : ''}
+      <div class="btns"><button data-meshy="${i.id}">Copy Meshy prompt</button><button data-gig="${i.id}">Make it a gig</button><button class="ghost" data-forget="${i.id}">✕</button></div>
+    </div></div></div>`).join('') || '<div class="card"><div class="t">No ideas yet. Hit "Pitch me ideas".</div></div>';
+}
+async function loadIdeas() { ideas = await items('jar_ideas'); renderIdeas(); }
+$('pitch').onclick = async () => {
+  const b = $('pitch'); b.disabled = true; b.textContent = 'Shadow is sketching… (about 30 s)';
+  try {
+    const token = await plannerToken(); if (!token) throw new Error('Sign in first');
+    const r = await fetch(`${API}/shadow/jar-ideas`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ theme: $('itheme').value.trim(), count: Number($('icount').value) }) });
+    const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || `server ${r.status}`);
+    note(`${(j.ideas || []).length} new ideas.`); await loadIdeas();
+  } catch (err) { note(`Ideas: ${err.message}`); }
+  finally { b.disabled = false; b.textContent = 'Pitch me ideas'; }
+};
+$('ideaList').addEventListener('click', async (e) => {
+  const m = e.target.closest('[data-meshy]'), g = e.target.closest('[data-gig]'), f = e.target.closest('[data-forget]');
+  const idea = ideas.find((x) => x.id === (m || g || f)?.dataset[m ? 'meshy' : g ? 'gig' : 'forget']);
+  if (!idea) return;
+  if (m) (navigator.clipboard?.writeText(idea.meshy || idea.name) || Promise.reject()).then(() => note('Meshy prompt copied. Paste it in Meshy.')).catch(() => note(idea.meshy));
+  if (g) { await addItem('tasks', { title: `Model the ${idea.name}`, category: 'Business', date: today(), estimateMin: 60, elapsedMs: 0, runningSince: null, done: false }); note('Added to your planner gigs.'); }
+  if (f) { if (!f.dataset.sure) { f.dataset.sure = '1'; f.textContent = 'Sure?'; return; } await delItem(idea.id); loadIdeas(); }
+});
+
 // ── Start ──
 async function loadAll() {
   try {
@@ -312,7 +345,7 @@ async function loadAll() {
     if (d.waste) $('qwaste').value = d.waste; if (d.rate) $('qrate').value = d.rate; if (d.markup) $('qmark').value = d.markup;
     [materials, orders] = await Promise.all([items('materials'), items('orders')]);
     await loadModels(); renderQuoteModels(); syncPrice(); calc(); renderSupplies(); renderProofOrders();
-    loadQuotes(); loadProofs();
+    loadQuotes(); loadProofs(); loadIdeas();
     const low = stock().filter((r) => r.bought > 0 && r.pct <= 0.15);
     if (low.length) note(`Running low: ${low.map((r) => r.type).join(', ')}. Check Supplies.`);
   } catch (err) { note(err.message); }

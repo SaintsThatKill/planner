@@ -205,6 +205,11 @@
   .btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; } .btns button { flex: 1; }
   #note { position: sticky; bottom: calc(env(safe-area-inset-bottom) + 8px); text-align: center; font: .78rem var(--mono); color: var(--yellow-text); min-height: 1.2em; margin-top: 12px; text-shadow: 0 0 6px #000; }
   .card + .card { margin-top: 12px; }
+  .idea { display: grid; grid-template-columns: 120px 1fr; gap: 12px; }
+  .idea img { width: 120px; height: 120px; background: rgba(0,0,0,.35); border: 1px solid var(--border); }
+  .idea ul { margin: 6px 0; padding-left: 18px; } .idea li { margin: 2px 0; }
+  .idea .spec { font: .72rem var(--mono); color: var(--muted); }
+  @media (max-width: 430px) { .idea { grid-template-columns: 1fr; } .idea img { width: 100%; height: auto; aspect-ratio: 1; } }
   #login { display: grid; gap: 8px; max-width: 320px; margin: 12px auto; } #login[hidden] { display: none; }
 </style>
 </head>
@@ -218,7 +223,7 @@
   <div class="wrap">
     <div class="top"><h1 class="glitch" data-text="Saints//Studio"><span class="flowtext">Saints//Studio</span></h1><div class="sys"><a href="../" style="color:var(--muted);font-size:.7rem">PLANNER</a> · <a href="../shadow/" style="color:var(--muted);font-size:.7rem">SHADOW</a></div></div>
     <form id="login" hidden><div class="t">Sign in with your planner login</div><input type="email" id="em" placeholder="email" autocomplete="username" required><input type="password" id="pw" placeholder="password" autocomplete="current-password" required><button class="primary">Sign in</button></form>
-    <div class="tabs"><button data-tab="quote">Quote</button><button data-tab="models">Models</button><button data-tab="supplies">Supplies</button><button data-tab="proofs">Proofs</button></div>
+    <div class="tabs"><button data-tab="quote">Quote</button><button data-tab="models">Models</button><button data-tab="supplies">Supplies</button><button data-tab="proofs">Proofs</button><button data-tab="ideas">Ideas</button></div>
 
     <section id="tab-quote">
       <div class="card"><h2>Quote calculator</h2>
@@ -287,6 +292,15 @@
       </div>
       <div class="card"><h2>Sent proofs</h2><div id="proofList"></div></div>
     </section>
+    <section id="tab-ideas" hidden>
+      <div class="card"><h2>Stash jar ideas · Shadow</h2>
+        <div class="fg"><label class="f" style="grid-column:1/-1">Theme (optional)<input id="itheme" placeholder="e.g. holiday drop, sci-fi, stackable travel set"></label>
+          <label class="f">How many<select id="icount"><option>3</option><option selected>4</option><option>6</option></select></label></div>
+        <button class="primary" id="pitch" style="width:100%">Pitch me ideas</button>
+        <div class="t" style="margin-top:6px">He sketches a mockup for each and writes a prompt you can paste into Meshy to get a 3D model. About 5-10 cents a batch.</div>
+      </div>
+      <div id="ideaList"></div>
+    </section>
     <div id="note"></div>
   </div>
 <script>
@@ -294,6 +308,6 @@
   const tick = (now) => { const t = now - t0; if (t > 7000) ready = true; const e = 1 - Math.pow(1 - Math.min(t / 1800, 1), 2), p = ready ? e : Math.min(e, 0.92); bar.style.width = `${Math.max(4, p * 100)}%`; pct.textContent = `${Math.round(p * 100)}%`; if (p >= 1) { setTimeout(() => el.classList.add('leaving'), 150); setTimeout(() => el.remove(), 750); return; } requestAnimationFrame(tick); };
   requestAnimationFrame(tick); })();
 </script>
-<script src="app.js?v=2"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>
