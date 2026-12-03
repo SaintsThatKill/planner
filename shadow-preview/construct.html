@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <meta name="theme-color" content="#05030a" />
-<title>SHADOW // construct preview</title>
+<title>SHADOW // creature preview</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet" />
 <style>
@@ -21,7 +21,7 @@
   .sys { font: .72rem var(--mono); color: var(--cyan); letter-spacing: .12em; }
   .badge { font: .65rem var(--mono); color: var(--yellow); border: 1px solid rgba(244,230,0,.5); padding: 1px 6px; letter-spacing: .1em; }
   .stage { position: relative; max-width: 980px; margin: 6px auto 0; display: grid; place-items: center; }
-  canvas { width: min(92%, 420px); height: auto; aspect-ratio: 720 / 860; display: block; }
+  canvas { width: min(96%, 440px); height: auto; aspect-ratio: 760 / 900; display: block; }
   .state { font: .8rem var(--mono); letter-spacing: .25em; color: var(--cyan); text-transform: uppercase; height: 1.2em; }
   .say { max-width: 560px; min-height: 2.8em; text-align: center; margin: 6px auto 10px; color: var(--text); font-size: 1.02rem; }
   .say b { color: var(--cyan); font-weight: 600; }
@@ -57,11 +57,11 @@
 <body>
   <div class="top">
     <h1>SHADOW</h1>
-    <div><span class="badge">CONSTRUCT</span> <span class="sys" id="clock"></span></div>
+    <div><span class="badge">PREVIEW</span> <span class="sys" id="clock"></span></div>
   </div>
 
   <div class="stage">
-    <canvas id="orb" width="720" height="860" aria-label="Shadow's orb"></canvas>
+    <canvas id="orb" width="760" height="900" aria-label="Shadow's orb"></canvas>
     <div class="state" id="state">idle</div>
     <div class="say" id="say">Tap <b>Talk to Shadow</b> once, then just talk. Say "that's all" when you're done.</div>
     <div class="controls">
@@ -145,90 +145,135 @@ function radiusAt(th, s, amp) {
 }
 // Hologram look: the shape is a cloud of red points laid out in scan rows, brightest
 // where a sphere would face you, with points shaking loose as it gets excited.
-// ── Construct: a hologram bust of a man built from points, like a ghost in the machine ──
-// The body is a few soft 3D shapes (head, neck, chest, belly, arms); every point is shaded by
-// how much that shape faces you, so it reads as a solid figure made of light.
-const PARTS_UNUSED = [
-  { n: 'head',  x: 0,    y: -238, rx: 56,  ry: 72,  rz: 62 },
-  { n: 'jaw',   x: 0,    y: -196, rx: 46,  ry: 40,  rz: 52 },
-  { n: 'neck',  x: 0,    y: -150, rx: 30,  ry: 42,  rz: 30 },
-  { n: 'traps', x: 0,    y: -112, rx: 120, ry: 34,  rz: 55 },
-  { n: 'chest', x: 0,    y: -30,  rx: 168, ry: 98,  rz: 82 },
-  { n: 'belly', x: 0,    y: 110,  rx: 128, ry: 118, rz: 72 },
-  { n: 'armL',  x: -182, y: 25,   rx: 44,  ry: 138, rz: 44 },
-  { n: 'armR',  x: 182,  y: 25,   rx: 44,  ry: 138, rz: 44 },
-];
-const SCALE = H / 760, FOOT = CY + 230 * SCALE; // lower body dissolves below this line
-const base = []; // cyan specks gathering at the base, like the hologram's projector
-for (let i = 0; i < 90; i++) base.push({ x: CX + rnd(-260, 260) * SCALE, y: FOOT + rnd(-20, 70) * SCALE, sz: rnd(1.5, 3.5), ph: rnd(0, 6), tw: rnd(1, 3) });
-
-// Depth of the figure at a point (0 = edge, 1 = facing you), in figure units around (CX, CY)
-const smooth = (t) => t * t * (3 - 2 * t);
-function torsoHalf(fy) { // chest tapering to the waist
-  return fy < 60 ? 150 - (fy + 60) * 0.05 : 144 - (fy - 60) * 0.12;
-}
-function depthAt(x, y, s) {
-  const fx = (x - CX) / SCALE, fy = (y - CY) / SCALE;
-  const turn = Math.sin(s * 0.35) * 9 + agit * Math.sin(s * 5) * 5, nod = Math.sin(s * 0.5) * 3;
-  const breathe = 1 + Math.sin(s * 1.4) * 0.012;
-  const cyl = (dx, r) => { const t = dx / r; return t * t < 1 ? Math.sqrt(1 - t * t) : 0; };
-  let z = 0, lx = 0;
-  if (fy < -168) { // head: skull, cheeks, jaw
-    const hx = fx - turn, hy = fy - nod;
-    const w = hy < -250 ? 60 * Math.sqrt(Math.max(0, 1 - ((hy + 250) / 82) ** 2)) : 60 - Math.max(0, hy + 230) * 0.45;
-    if (w > 0) { z = cyl(hx, w) * (hy < -320 ? 0.6 : 1); lx = hx / Math.max(w, 1); }
-    // eyes, brow shadow and mouth: dimmer points so a face reads through the hologram
-    const face = Math.abs(Math.abs(hx) - 22) < 11 && Math.abs(hy + 252) < 5 ? 0.35
-      : Math.abs(hx) < 18 && Math.abs(hy + 196) < 2.5 ? 0.45
-      : Math.abs(hx) < 5 && hy > -248 && hy < -218 ? 1.25 : 1;
-    z *= face;
-  } else if (fy < -128) { // neck
-    z = cyl(fx - turn * 0.3, 34); lx = fx / 34;
-  } else if (fy < -60) { // trapezius sloping into the shoulders
-    const t = smooth(Math.min(1, (fy + 128) / 60));
-    const w = 36 + t * 176;
-    z = cyl(fx, w) * (0.75 + 0.25 * t); lx = fx / w;
-  } else if (fy < 245) { // torso with arms hanging alongside
-    const tw = torsoHalf(fy) * breathe, armC = tw + 40, armR = fy < 0 ? 44 : 40;
-    if (Math.abs(fx) < tw - 3) { z = cyl(fx, tw); lx = fx / tw; }
-    else if (Math.abs(Math.abs(fx) - armC) < armR) { const ax = Math.abs(fx) - armC; z = cyl(ax, armR) * 0.92; lx = Math.sign(fx) * (0.4 + ax / armR * 0.6); }
+// ── The shadow creature: an original wispy demon silhouette built as a 3D point hologram ──
+// Everything is drawn into a depth grid from simple 3D pieces (blobs, tapered limbs), so the
+// figure keeps the sphere's look: grey-black points, lit like a solid, made of light.
+const SC = H / 820;              // figure units → canvas pixels
+const COLS = Math.ceil(W / 5), ROWS = Math.ceil(H / 6), CW = 5, RH = 6;
+const zbuf = new Float32Array(COLS * ROWS), lbuf = new Float32Array(COLS * ROWS), glow = new Uint8Array(COLS * ROWS);
+const P = (fx, fy) => [CX + fx * SC, CY + (fy + 30) * SC];
+function blob(fx, fy, rx, ry, tilt = 0) { // ellipsoid
+  const [cx, cy] = P(fx, fy), Rx = rx * SC, Ry = ry * SC;
+  const c0 = Math.max(0, Math.floor((cx - Rx) / CW)), c1 = Math.min(COLS - 1, Math.ceil((cx + Rx) / CW));
+  const r0 = Math.max(0, Math.floor((cy - Ry) / RH)), r1 = Math.min(ROWS - 1, Math.ceil((cy + Ry) / RH));
+  for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
+    const dx = (c * CW - cx) / Rx, dy = (r * RH - cy) / Ry, q = 1 - dx * dx - dy * dy;
+    if (q <= 0) continue;
+    const z = Math.sqrt(q), i = r * COLS + c;
+    if (z > zbuf[i]) { zbuf[i] = z; lbuf[i] = -dx * 0.5 - dy * 0.4 + tilt; }
   }
-  if (z <= 0.02) return null;
-  return { z, light: Math.max(0, 0.55 - lx * 0.4 + z * 0.45 - (fy > 120 ? (fy - 120) / 400 : 0)) };
 }
-
-function drawShape(s, amp) {
-  sg.clearRect(0, 0, W, H);
-  const rowGap = 6, colGap = 5, jit = 0.5 + agit * 3;
-  const x0 = CX - 250 * SCALE, x1 = CX + 250 * SCALE, y0 = CY - 330 * SCALE, y1 = FOOT + 40 * SCALE;
-  for (let y = y0; y < y1; y += rowGap) {
-    const rowShift = Math.sin(y * 0.04 + s * 4) * agit * 7;
-    const fade = y > FOOT - 90 * SCALE ? Math.max(0, 1 - (y - (FOOT - 90 * SCALE)) / (130 * SCALE)) : 1; // dissolves toward the base
-    for (let x = x0; x < x1; x += colGap) {
-      const d = depthAt(x, y, s);
-      if (!d) continue;
-      if (Math.random() > fade * (0.75 + d.z * 0.25)) continue;
-      if (d.z < 0.25 && Math.random() < 0.35 + agit * 0.3) continue; // edges flicker
-      const a = Math.min(1, 0.12 + d.z * 0.35 + d.light * 0.55);
-      const hot = d.z > 0.85 && Math.random() < 0.05;
-      sg.fillStyle = hot ? `rgba(255,225,235,${a})` : `rgba(${200 + d.light * 55},${12 + d.light * 60},${55 + d.light * 45},${a})`;
-      const sz = 1.5 + d.z * 1.5;
-      sg.fillRect(x + rowShift + (Math.random() - 0.5) * jit, y + (Math.random() - 0.5) * jit * 0.5, sz, sz);
+function limb(pts, r0, r1) { // tapered tube along a path of [fx, fy] points
+  const n = pts.length - 1;
+  for (let k = 0; k < n; k++) {
+    const [ax, ay] = P(...pts[k]), [bx, by] = P(...pts[k + 1]);
+    const ra = (r0 + (r1 - r0) * (k / n)) * SC, rb = (r0 + (r1 - r0) * ((k + 1) / n)) * SC, R = Math.max(ra, rb);
+    const c0 = Math.max(0, Math.floor((Math.min(ax, bx) - R) / CW)), c1 = Math.min(COLS - 1, Math.ceil((Math.max(ax, bx) + R) / CW));
+    const q0 = Math.max(0, Math.floor((Math.min(ay, by) - R) / RH)), q1 = Math.min(ROWS - 1, Math.ceil((Math.max(ay, by) + R) / RH));
+    const vx = bx - ax, vy = by - ay, L2 = vx * vx + vy * vy || 1;
+    for (let r = q0; r <= q1; r++) for (let c = c0; c <= c1; c++) {
+      const px = c * CW, py = r * RH, t = Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / L2));
+      const dx = px - (ax + vx * t), dy = py - (ay + vy * t), rr = ra + (rb - ra) * t, d = Math.hypot(dx, dy) / rr;
+      if (d >= 1) continue;
+      const z = Math.sqrt(1 - d * d) * 0.85, i = r * COLS + c;
+      if (z > zbuf[i]) { zbuf[i] = z; lbuf[i] = (-dx * 0.5 - dy * 0.4) / rr; }
     }
   }
-  // cyan specks at the base
-  for (const p of base) {
-    const tw = 0.25 + 0.6 * Math.abs(Math.sin(s * p.tw + p.ph));
-    sg.fillStyle = `rgba(80,225,255,${tw * (0.6 + agit * 0.4)})`;
-    sg.fillRect(p.x + Math.sin(s + p.ph) * 3, p.y, p.sz, p.sz);
+}
+function curve(x0, y0, x1, y1, bend, steps = 8) { // gentle arc from (x0,y0) to (x1,y1)
+  const out = [], nx = -(y1 - y0), ny = x1 - x0, nl = Math.hypot(nx, ny) || 1;
+  for (let i = 0; i <= steps; i++) { const t = i / steps, b = Math.sin(t * Math.PI) * bend; out.push([x0 + (x1 - x0) * t + nx / nl * b, y0 + (y1 - y0) * t + ny / nl * b]); }
+  return out;
+}
+function mark(fx, fy, rx, ry, inside) { // face features: cells that glow instead of shading
+  const [cx, cy] = P(fx, fy);
+  for (let r = Math.floor((cy - ry * SC) / RH); r <= Math.ceil((cy + ry * SC) / RH); r++) for (let c = Math.floor((cx - rx * SC) / CW); c <= Math.ceil((cx + rx * SC) / CW); c++) {
+    if (r < 0 || c < 0 || r >= ROWS || c >= COLS) continue;
+    if (inside((c * CW - cx) / (rx * SC), (r * RH - cy) / (ry * SC))) glow[r * COLS + c] = 1;
   }
-  // vertical light streaks through the figure
-  const beams = 4 + Math.floor(agit * 5);
-  for (let i = 0; i < beams; i++) {
-    const bx = x0 + ((i * 137 + s * 30 * (i % 2 ? 1 : -1)) % (x1 - x0) + (x1 - x0)) % (x1 - x0);
-    const grd = sg.createLinearGradient(0, y0, 0, y1);
-    grd.addColorStop(0, 'rgba(210,225,255,0)'); grd.addColorStop(0.3, `rgba(210,225,255,${0.09 + agit * 0.12})`); grd.addColorStop(1, 'rgba(210,225,255,0)');
-    sg.fillStyle = grd; sg.fillRect(bx, y0, 1.5 + (i % 3), y1 - y0);
+}
+
+function buildCreature(s) {
+  zbuf.fill(0); glow.fill(0);
+  const sway = 0.25 + agit * 1.4, spd = 0.8 + agit * 3;   // calm drift at rest, writhing when agitated
+  const w = (k, a = 1) => Math.sin(s * spd + k) * a * sway;
+  // head and body: a tapering, teardrop torso
+  blob(w(1, 4), -205 + w(2, 3), 60, 70, 0.1);
+  blob(0, -110, 74, 50);
+  blob(0, -30, 88, 85);
+  blob(0, 70, 64, 80);
+  // flame-like hair sweeping up and back
+  for (let k = 0; k < 10; k++) {
+    const a = -Math.PI * (0.12 + 0.76 * k / 9), len = 90 + 80 * Math.abs(Math.sin(k * 1.9)) + w(k, 22);
+    const bx = Math.cos(a) * 46, by = -218 + Math.sin(a) * 54;
+    const tx = bx + Math.cos(a + 0.3 + w(k, 0.3)) * len, ty = by + Math.sin(a - 0.35) * len;
+    limb(curve(bx, by, tx, ty, 22 + w(k + 3, 14), 7), 17, 1);
+  }
+  // ragged wisps off the shoulders
+  for (const sd of [-1, 1]) for (let k = 0; k < 3; k++) {
+    const bx = sd * (60 + k * 10), by = -128 + k * 34;
+    limb(curve(bx, by, sd * (140 + k * 26) + w(k, 14), by - 55 + k * 18, sd * (14 + w(k, 8)), 6), 12, 1);
+  }
+  // long arms ending in hooked claws
+  for (const sd of [-1, 1]) {
+    const hx = sd * (235 + w(sd * 2, 16)), hy = 75 + w(sd * 3, 18);
+    limb(curve(sd * 70, -110, sd * 160, -40, sd * -16, 6), 27, 19);
+    limb(curve(sd * 160, -40, hx, hy, sd * 12, 6), 19, 12);
+    blob(hx, hy, 20, 17);
+    for (let f = 0; f < 4; f++) limb(curve(hx, hy + 6, hx + sd * (14 + f * 15) + w(f, 5), hy + 66 - f * 8, sd * -18, 6), 6, 1);
+    for (let k = 0; k < 2; k++) limb(curve(sd * (140 + k * 40), -45 + k * 40, sd * (175 + k * 44), -100 + k * 42 + w(k, 10), sd * 6, 4), 7, 1);
+  }
+  // trailing tendrils: start together under the body, spread and taper as they fall
+  for (let k = 0; k < 9; k++) {
+    const u = (k - 4) / 4, len = 240 + 110 * Math.abs(Math.sin(k * 2.1)), pts = [];
+    for (let i = 0; i <= 12; i++) {
+      const t = i / 12;
+      pts.push([u * 40 + u * 150 * t * t + Math.sin(t * 5 + s * spd + k) * 22 * t * (0.6 + sway), 110 + t * len]);
+    }
+    limb(pts, 26 - Math.abs(u) * 8, 1);
+  }
+  // face: thin, slanted, glowing eyes and a wide jagged grin
+  for (const sd of [-1, 1]) mark(sd * 24 + w(1, 4), -214 + w(2, 3), 18, 7, (u, v) => { const t = v + sd * u * 0.9; return Math.abs(t) < 0.55 * (1 - u * u) && Math.abs(u) < 1; });
+  mark(w(1, 4), -172 + w(2, 3), 40, 14, (u, v) => {
+    if (Math.abs(u) > 0.95) return false;
+    const mid = 0.55 * u * u - 0.35, gap = Math.abs(v - mid);
+    const tooth = (Math.floor((u + 1) * 6) % 2) ? 0.55 : 0.2; // alternate long and short teeth
+    return gap < tooth * (1 - Math.abs(u) * 0.4);
+  });
+}
+
+// cyan and red particles drifting around the creature (same as the sphere's)
+const motes = Array.from({ length: 140 }, (_, i) => ({ a: Math.random() * Math.PI * 2, dist: 1.0 + Math.random() * 0.25, spd: (Math.random() < 0.5 ? 1 : -1) * (0.001 + Math.random() * 0.004), red: i % 2 === 0, sz: 1.5 + Math.random() * 2.2, ph: Math.random() * 6, tw: 1 + Math.random() * 3 }));
+
+function drawShape(s, amp) {
+  buildCreature(s);
+  sg.clearRect(0, 0, W, H);
+  const jit = 0.6 + energy * 2.5;
+  for (let r = 0; r < ROWS; r++) {
+    const rowShift = Math.sin(r * 0.3 + s * 3) * energy * 3;
+    for (let c = 0; c < COLS; c++) {
+      const i = r * COLS + c, z = zbuf[i];
+      if (z <= 0.02) continue;
+      if (glow[i]) { // eyes and grin burn through
+        sg.fillStyle = `rgba(${Math.random() < 0.5 ? '235,250,255' : '120,235,255'},${0.75 + Math.random() * 0.25})`;
+        sg.fillRect(c * CW + rowShift, r * RH, 3.4, 3.4); continue;
+      }
+      if (z < 0.22 && Math.random() < 0.25 + energy * 0.3) continue; // edges flicker
+      const light = Math.max(0, lbuf[i] + 0.55);
+      const a = Math.min(1, 0.28 + z * 0.45 + light * 0.3);
+      const hot = z > 0.88 && Math.random() < 0.03;
+      const gv = Math.round(34 + light * 62 + z * 14);
+      sg.fillStyle = hot ? `rgba(225,228,235,${a})` : `rgba(${gv},${gv},${gv + 8},${a})`;
+      const sz = 1.8 + z * 1.8;
+      sg.fillRect(c * CW + rowShift + (Math.random() - 0.5) * jit, r * RH + (Math.random() - 0.5) * jit * 0.5, sz, sz);
+    }
+  }
+  for (const p of motes) {
+    p.a += p.spd * (1 + energy * 2);
+    const x = CX + Math.cos(p.a) * 300 * SC * p.dist, y = CY + Math.sin(p.a) * 380 * SC * p.dist;
+    const tw = 0.35 + 0.65 * Math.abs(Math.sin(s * p.tw + p.ph));
+    sg.fillStyle = p.red ? `rgba(255,42,70,${tw})` : `rgba(80,230,255,${tw})`;
+    sg.fillRect(x + Math.sin(s * 2 + p.ph) * 6, y, p.sz, p.sz);
   }
 }
 function tinted(color) {
@@ -265,23 +310,23 @@ function frame(t) {
 
   if (gl > 0.04) {
     // only the sphere glitches: slices and smears stay inside its own area
-    const x0 = CX - 270 * SCALE, ww = 540 * SCALE;
+    const x0 = CX - 320 * SC, ww = 640 * SC;
     const bands = Math.floor(1 + gl * 12);
     for (let i = 0; i < bands; i++) {
-      const y = rnd(CY - 320 * SCALE, FOOT), h = rnd(3, 6 + 26 * gl), dx = rnd(-1, 1) * (12 + 90 * gl);
+      const y = rnd(CY - 380 * SC, CY + 400 * SC), h = rnd(3, 6 + 26 * gl), dx = rnd(-1, 1) * (12 + 90 * gl);
       g.clearRect(x0, y, ww, h);
       g.drawImage(buf, x0, y, ww, h, x0 + dx, y, ww, h);
     }
     const smears = Math.floor(gl * 6);
     for (let i = 0; i < smears; i++) {
-      const y = rnd(CY - 300 * SCALE, FOOT - 40), h = rnd(2, 8), x = rnd(CX - 150 * SCALE, CX + 150 * SCALE), len = rnd(30, 120) * gl, dir = Math.random() < 0.5 ? -1 : 1;
+      const y = rnd(CY - 300 * SC, CY + 300 * SC), h = rnd(2, 8), x = rnd(CX - 200 * SC, CX + 200 * SC), len = rnd(30, 120) * gl, dir = Math.random() < 0.5 ? -1 : 1;
       g.globalAlpha = 0.8; g.drawImage(buf, x, y, 3, h, dir > 0 ? x : x - len, y, len, h); g.globalAlpha = 1;
     }
     const blocks = Math.floor(gl * 12);
     for (let i = 0; i < blocks; i++) {
-      g.fillStyle = ['#5ae6ff', '#ff2a3a', '#ff6a8a', '#ffffff'][Math.floor(rnd(0, 4))];
+      g.fillStyle = ['#5ae6ff', '#ff2a3a', '#9a9aa4', '#202024'][Math.floor(rnd(0, 4))];
       g.globalAlpha = rnd(0.5, 1);
-      g.fillRect(CX + rnd(-220, 220) * SCALE, CY + rnd(-300, 230) * SCALE, rnd(3, 16) * (0.5 + gl), rnd(2, 6));
+      g.fillRect(CX + rnd(-280, 280) * SC, CY + rnd(-360, 380) * SC, rnd(3, 16) * (0.5 + gl), rnd(2, 6));
       g.globalAlpha = 1;
     }
   }
@@ -327,7 +372,7 @@ function reply(heard) {
 }
 
 let convo = false, rec = null, silenceTimer = null;
-function speak(text, thenListen = true) {
+function speakLocal(text, thenListen = true) {
   if (!('speechSynthesis' in window)) { say.textContent = text; if (thenListen) listen(); return; }
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
@@ -345,6 +390,76 @@ function speak(text, thenListen = true) {
   let k = 0; const fb = setInterval(() => { if (mode !== 'speaking') return clearInterval(fb); if (++k % 3 === 0) { energy = Math.min(1, energy + 0.5); glitch = Math.max(glitch, 0.5 + Math.random() * 0.4); } }, 120);
   speechSynthesis.speak(u);
 }
+
+// ── Shadow's real voice ("Johnny V2" on ElevenLabs), played through the worker ──
+// The worker holds the keys; the page sends the planner login so only you can use it.
+const SHADOW_API = new URLSearchParams(location.search).get('api') || localStorage.getItem('shadow-api') || '';
+if (new URLSearchParams(location.search).get('api')) localStorage.setItem('shadow-api', SHADOW_API);
+let actx = null, analyser = null, abuf = null, playing = null;
+function unlockAudio() { // runs inside a tap: after this, iPhone lets Shadow's replies play on their own
+  try {
+    if (!actx) {
+      actx = new (window.AudioContext || window.webkitAudioContext)();
+      analyser = actx.createAnalyser(); analyser.fftSize = 512; analyser.connect(actx.destination);
+      abuf = new Uint8Array(analyser.fftSize);
+    }
+    actx.resume();
+    const b = actx.createBuffer(1, 1, 22050), src = actx.createBufferSource(); src.buffer = b; src.connect(actx.destination); src.start(0);
+  } catch { /* audio unavailable: built-in voice still works */ }
+}
+function audioLevel() {
+  if (!analyser || !playing) return 0;
+  analyser.getByteTimeDomainData(abuf);
+  let sum = 0; for (let i = 0; i < abuf.length; i++) { const v = (abuf[i] - 128) / 128; sum += v * v; }
+  return Math.sqrt(sum / abuf.length);
+}
+let lastLevel = 0;
+setInterval(() => { // drive the glitch from the actual voice
+  const lv = audioLevel();
+  if (lv > 0.02) { energy = Math.min(1, Math.max(energy, lv * 4)); if (lv - lastLevel > 0.06) glitch = Math.max(glitch, 0.5 + Math.random() * 0.5); }
+  lastLevel = lv;
+}, 50);
+
+async function speak(text, thenListen = true) {
+  const token = await plannerToken();
+  if (!SHADOW_API || !token) return speakLocal(text, thenListen);
+  setMode('thinking');
+  try {
+    const r = await fetch(`${SHADOW_API.replace(/\/$/, '')}/shadow/tts`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ text }) });
+    if (!r.ok) throw new Error(`voice ${r.status}`);
+    if (!actx) unlockAudio();
+    const buffer = await actx.decodeAudioData(await r.arrayBuffer());
+    const words = text.split(' ');
+    const src = actx.createBufferSource(); src.buffer = buffer; src.connect(analyser);
+    const t0a = actx.currentTime; playing = src;
+    setMode('speaking'); glitch = 1;
+    const tick = setInterval(() => { const k = Math.round(words.length * Math.min(1, (actx.currentTime - t0a) / buffer.duration)); say.innerHTML = words.map((w, i) => (i < k ? `<b>${w}</b>` : w)).join(' '); }, 120);
+    src.onended = () => { clearInterval(tick); playing = null; say.innerHTML = `<b>${text}</b>`; if (convo && thenListen) setTimeout(listen, 250); else setMode('idle'); };
+    src.start();
+  } catch (e) {
+    voiceNote(e.message.includes('401') ? 'Open the planner once to refresh your login, then come back.' : 'Real voice unavailable right now, using the phone voice.');
+    speakLocal(text, thenListen);
+  }
+}
+// Uses the planner's saved login (same site), refreshing it when it has expired
+async function plannerToken() {
+  let ses = null;
+  try { ses = JSON.parse(localStorage.getItem('planner-session') || 'null'); } catch { /* none */ }
+  if (!ses?.refresh_token) return null;
+  if (ses.expires_at && ses.expires_at * 1000 > Date.now() + 60e3) return ses.access_token;
+  try {
+    const r = await fetch('https://jqxwcpaupnofrkekytwy.supabase.co/auth/v1/token?grant_type=refresh_token', {
+      method: 'POST', headers: { apikey: 'sb_publishable_MLQde35CyY1kRCBNNVFW0g_1FMxO4bg', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: ses.refresh_token }),
+    });
+    if (!r.ok) return null;
+    const j = await r.json();
+    const next = { ...ses, access_token: j.access_token, refresh_token: j.refresh_token, expires_at: Math.floor(Date.now() / 1000) + (j.expires_in || 3600) };
+    localStorage.setItem('planner-session', JSON.stringify(next));
+    return next.access_token;
+  } catch { return null; }
+}
+function voiceNote(t) { const n = document.querySelector('.note'); if (n) n.textContent = t; }
 
 // ── Hands-free conversation: listens, answers, listens again until you say you're done ──
 const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -386,6 +501,7 @@ function listen() {
   try { rec.start(); } catch { /* already running */ }
 }
 function startConvo() {
+  unlockAudio();
   convo = true; talk.textContent = '■ End conversation';
   speak(pickOne(["Yeah? I'm listening.", "Talk to me, choom.", "What's eating you?"]));
 }
@@ -404,7 +520,8 @@ const LINES = [
   "Fix is ready. Small, tested, I can roll it back if it bites. Your call.",
 ];
 let line = 0;
-document.getElementById('speak').onclick = () => { speak(LINES[line], false); line = (line + 1) % LINES.length; };
+document.getElementById('speak').onclick = () => {
+  unlockAudio(); speak(LINES[line], false); line = (line + 1) % LINES.length; };
 </script>
 </body>
 </html>

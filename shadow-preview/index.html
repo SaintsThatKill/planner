@@ -282,7 +282,7 @@ function reply(heard) {
 }
 
 let convo = false, rec = null, silenceTimer = null;
-function speak(text, thenListen = true) {
+function speakLocal(text, thenListen = true) {
   if (!('speechSynthesis' in window)) { say.textContent = text; if (thenListen) listen(); return; }
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
@@ -300,6 +300,76 @@ function speak(text, thenListen = true) {
   let k = 0; const fb = setInterval(() => { if (mode !== 'speaking') return clearInterval(fb); if (++k % 3 === 0) { energy = Math.min(1, energy + 0.5); glitch = Math.max(glitch, 0.5 + Math.random() * 0.4); } }, 120);
   speechSynthesis.speak(u);
 }
+
+// ── Shadow's real voice ("Johnny V2" on ElevenLabs), played through the worker ──
+// The worker holds the keys; the page sends the planner login so only you can use it.
+const SHADOW_API = new URLSearchParams(location.search).get('api') || localStorage.getItem('shadow-api') || '';
+if (new URLSearchParams(location.search).get('api')) localStorage.setItem('shadow-api', SHADOW_API);
+let actx = null, analyser = null, abuf = null, playing = null;
+function unlockAudio() { // runs inside a tap: after this, iPhone lets Shadow's replies play on their own
+  try {
+    if (!actx) {
+      actx = new (window.AudioContext || window.webkitAudioContext)();
+      analyser = actx.createAnalyser(); analyser.fftSize = 512; analyser.connect(actx.destination);
+      abuf = new Uint8Array(analyser.fftSize);
+    }
+    actx.resume();
+    const b = actx.createBuffer(1, 1, 22050), src = actx.createBufferSource(); src.buffer = b; src.connect(actx.destination); src.start(0);
+  } catch { /* audio unavailable: built-in voice still works */ }
+}
+function audioLevel() {
+  if (!analyser || !playing) return 0;
+  analyser.getByteTimeDomainData(abuf);
+  let sum = 0; for (let i = 0; i < abuf.length; i++) { const v = (abuf[i] - 128) / 128; sum += v * v; }
+  return Math.sqrt(sum / abuf.length);
+}
+let lastLevel = 0;
+setInterval(() => { // drive the glitch from the actual voice
+  const lv = audioLevel();
+  if (lv > 0.02) { energy = Math.min(1, Math.max(energy, lv * 4)); if (lv - lastLevel > 0.06) glitch = Math.max(glitch, 0.5 + Math.random() * 0.5); }
+  lastLevel = lv;
+}, 50);
+
+async function speak(text, thenListen = true) {
+  const token = await plannerToken();
+  if (!SHADOW_API || !token) return speakLocal(text, thenListen);
+  setMode('thinking');
+  try {
+    const r = await fetch(`${SHADOW_API.replace(/\/$/, '')}/shadow/tts`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ text }) });
+    if (!r.ok) throw new Error(`voice ${r.status}`);
+    if (!actx) unlockAudio();
+    const buffer = await actx.decodeAudioData(await r.arrayBuffer());
+    const words = text.split(' ');
+    const src = actx.createBufferSource(); src.buffer = buffer; src.connect(analyser);
+    const t0a = actx.currentTime; playing = src;
+    setMode('speaking'); glitch = 1;
+    const tick = setInterval(() => { const k = Math.round(words.length * Math.min(1, (actx.currentTime - t0a) / buffer.duration)); say.innerHTML = words.map((w, i) => (i < k ? `<b>${w}</b>` : w)).join(' '); }, 120);
+    src.onended = () => { clearInterval(tick); playing = null; say.innerHTML = `<b>${text}</b>`; if (convo && thenListen) setTimeout(listen, 250); else setMode('idle'); };
+    src.start();
+  } catch (e) {
+    voiceNote(e.message.includes('401') ? 'Open the planner once to refresh your login, then come back.' : 'Real voice unavailable right now, using the phone voice.');
+    speakLocal(text, thenListen);
+  }
+}
+// Uses the planner's saved login (same site), refreshing it when it has expired
+async function plannerToken() {
+  let ses = null;
+  try { ses = JSON.parse(localStorage.getItem('planner-session') || 'null'); } catch { /* none */ }
+  if (!ses?.refresh_token) return null;
+  if (ses.expires_at && ses.expires_at * 1000 > Date.now() + 60e3) return ses.access_token;
+  try {
+    const r = await fetch('https://jqxwcpaupnofrkekytwy.supabase.co/auth/v1/token?grant_type=refresh_token', {
+      method: 'POST', headers: { apikey: 'sb_publishable_MLQde35CyY1kRCBNNVFW0g_1FMxO4bg', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: ses.refresh_token }),
+    });
+    if (!r.ok) return null;
+    const j = await r.json();
+    const next = { ...ses, access_token: j.access_token, refresh_token: j.refresh_token, expires_at: Math.floor(Date.now() / 1000) + (j.expires_in || 3600) };
+    localStorage.setItem('planner-session', JSON.stringify(next));
+    return next.access_token;
+  } catch { return null; }
+}
+function voiceNote(t) { const n = document.querySelector('.note'); if (n) n.textContent = t; }
 
 // ── Hands-free conversation: listens, answers, listens again until you say you're done ──
 const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -341,6 +411,7 @@ function listen() {
   try { rec.start(); } catch { /* already running */ }
 }
 function startConvo() {
+  unlockAudio();
   convo = true; talk.textContent = '■ End conversation';
   speak(pickOne(["Yeah? I'm listening.", "Talk to me, choom.", "What's eating you?"]));
 }
@@ -359,7 +430,8 @@ const LINES = [
   "Fix is ready. Small, tested, I can roll it back if it bites. Your call.",
 ];
 let line = 0;
-document.getElementById('speak').onclick = () => { speak(LINES[line], false); line = (line + 1) % LINES.length; };
+document.getElementById('speak').onclick = () => {
+  unlockAudio(); speak(LINES[line], false); line = (line + 1) % LINES.length; };
 </script>
 </body>
 </html>
