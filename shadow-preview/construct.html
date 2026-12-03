@@ -360,6 +360,7 @@ const pickOne = (xs) => xs[Math.floor(Math.random() * xs.length)];
 function reply(heard) {
   const h = heard.toLowerCase();
   if (/\b(hi|hey|yo|what.?s up|hello)\b/.test(h)) return pickOne(["Oh. It's you. What broke this time?", "Look who crawled back. Make it quick.", "Still alive? Huh. What do you want?"]);
+  if (/weather|rain|cold|hot outside|temperature/.test(h)) return "Do I look like a weather app? Plug my brain in and I'll check. Until then, try a window.";
   if (/water|drink|hydrat/.test(h)) return "Forty eight out of sixty four. You're basically a cactus with a print shop. Drink something.";
   if (/gig|task|to ?do|due/.test(h)) return "Three gigs due tomorrow. Mylar proof first. Or don't, and watch me say I told you so.";
   if (/bot|btc|bitcoin|market|kalshi|net\b|trade/.test(h)) return "Bots made four eddies on paper. Four. Try not to retire on me. Math engine lands tomorrow, then we find out if they've got teeth.";
@@ -485,7 +486,79 @@ function voiceNote(t) { const n = document.querySelector('.note'); if (n) n.text
 // ── Hands-free conversation: listens, answers, listens again until you say you're done ──
 const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
 const talk = document.getElementById('talk');
-function listen() {
+// What Saint said → Shadow's answer (preview: canned lines; the real app asks Claude)
+function handleHeard(heard) {
+  if (!convo) return;
+  if (!heard) { endConvo(); speak("Nothing? Fine. Holler when you've got something.", false); return; }
+  say.innerHTML = `<span style="color:var(--muted)">“${heard.replace(/</g, '&lt;')}”</span>`;
+  setMode('thinking');
+  const r = reply(heard);
+  setTimeout(() => { if (r === null) { endConvo(); speak(pickOne(['Later, choom.', 'Delta. Go build something.', 'Finally. Peace and quiet.']), false); } else speak(r); }, 450);
+}
+
+// Listening: record Saint's voice, stop when he goes quiet, then ElevenLabs writes down what he said.
+let micStream = null, micCtx = null, recorder = null, micLoop = null;
+async function getMic() {
+  if (micStream && micStream.getTracks().some((t) => t.readyState === 'live')) return micStream;
+  micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  return micStream;
+}
+function releaseMic() {
+  clearInterval(micLoop); micLoop = null;
+  try { recorder && recorder.state !== 'inactive' && recorder.stop(); } catch { /* ok */ }
+  if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }
+}
+async function listen() {
+  if (!convo) return;
+  const token = await plannerToken();
+  if (!token || !window.MediaRecorder || !navigator.mediaDevices) return listenPhone();
+  let stream;
+  try { stream = await getMic(); } catch { say.textContent = 'Microphone is blocked. Allow it for Safari in Settings, then try again.'; endConvo(); return; }
+  if (!convo) return;
+  setMode('listening'); say.innerHTML = '<span style="color:var(--muted)">listening…</span>';
+  try { if (!micCtx) micCtx = new (window.AudioContext || window.webkitAudioContext)(); if (micCtx.state !== 'running') await micCtx.resume(); } catch { /* level meter optional */ }
+  let an = null, src = null, buf = null;
+  try { src = micCtx.createMediaStreamSource(stream); an = micCtx.createAnalyser(); an.fftSize = 1024; src.connect(an); buf = new Float32Array(an.fftSize); } catch { an = null; }
+  const chunks = [];
+  recorder = new MediaRecorder(stream);
+  recorder.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+  const t0 = Date.now(); let floor = 0, samples = 0, spoke = false, lastLoud = 0, stopped = false;
+  const stop = () => { if (stopped) return; stopped = true; clearInterval(micLoop); micLoop = null; try { recorder.stop(); } catch { finish(); } };
+  recorder.onstop = () => finish();
+  async function finish() {
+    try { src && src.disconnect(); } catch { /* ok */ }
+    if (!convo) return;
+    if (!spoke && an) return handleHeard('');
+    setMode('thinking'); say.innerHTML = '<span style="color:var(--muted)">…</span>';
+    try {
+      const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/mp4' });
+      const r = await fetch(`${SHADOW_API.replace(/\/$/, '')}/shadow/stt`, { method: 'POST', headers: { 'Content-Type': blob.type, Authorization: `Bearer ${token}` }, body: blob });
+      if (!r.ok) { let m = ''; try { m = (await r.json()).error || ''; } catch { /* none */ } throw new Error(`${r.status} ${m}`); }
+      const { text } = await r.json();
+      voiceNote('Hearing: ElevenLabs');
+      handleHeard(text);
+    } catch (e) {
+      voiceNote(`Hearing failed: "${e.message}". Send this to Claude.`);
+      handleHeard('');
+    }
+  }
+  recorder.start(250);
+  micLoop = setInterval(() => {
+    const now = Date.now(), el = now - t0;
+    if (an) {
+      an.getFloatTimeDomainData(buf);
+      let sum = 0; for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+      const rms = Math.sqrt(sum / buf.length);
+      if (el < 400) { floor += rms; samples++; return; }            // learn the room's background noise
+      const thr = Math.max(0.012, (floor / Math.max(1, samples)) * 2.5);
+      if (rms > thr) { spoke = true; lastLoud = now; energy = Math.min(1, energy + rms * 6); }
+      if (spoke && now - lastLoud > 1300) return stop();          // you paused: that's the end of what you said
+      if (!spoke && el > 8000) return stop();                       // nothing said
+    } else if (el > 6000) { spoke = true; return stop(); }          // no level meter: fixed 6s window
+    if (el > 20000) stop();                                         // never more than 20s
+  }, 60);
+}
+function listenPhone() { // fallback: iPhone's own speech recognition
   if (!convo) return;
   if (!Rec) { say.textContent = "This browser can't listen. Use Safari on iPhone or Chrome on a computer."; endConvo(); return; }
   setMode('listening');
@@ -498,11 +571,7 @@ function listen() {
     if (done || !convo) return; done = true;
     clearTimeout(maxTimer); clearTimeout(idleTimer); clearTimeout(pauseTimer);
     try { rec.abort(); } catch { /* ok */ }
-    const heard = (finalText + ' ' + interimText).trim();
-    if (!heard) { endConvo(); speak("Guess that's it. Holler when you need me.", false); return; }
-    setMode('thinking');
-    const r = reply(heard);
-    setTimeout(() => { if (r === null) { endConvo(); speak(pickOne(['Later, choom.', 'Delta. Go build something.', 'Catch you on the flip side.']), false); } else speak(r); }, 450);
+    handleHeard((finalText + ' ' + interimText).trim());
   }
   rec.onresult = (e) => {
     interimText = '';
@@ -523,12 +592,14 @@ function listen() {
 }
 function startConvo() {
   unlockAudio();
+  try { if (!micCtx) micCtx = new (window.AudioContext || window.webkitAudioContext)(); micCtx.resume(); } catch { /* ok */ }
   convo = true; talk.textContent = '■ End conversation';
   speak(pickOne(["Yeah? I'm listening.", "Talk to me, choom.", "What's eating you?"]));
 }
 function endConvo() {
   convo = false; talk.textContent = '◉ Talk to Shadow';
   try { rec && rec.abort(); } catch { /* ok */ }
+  releaseMic();
   clearTimeout(silenceTimer);
   if (mode !== 'speaking') setMode('idle');
 }
