@@ -495,16 +495,24 @@ let ideas = [];
 const svgSrc = (svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg || '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"/>')}`;
 function renderIdeas() {
   $('ideaList').innerHTML = ideas.map((i) => `<div class="card"><h2>${esc(i.name)} <span>${esc(i.price || '')}</span></h2>
-    <div class="idea"><img src="${svgSrc(i.svg)}" alt="Mockup of ${esc(i.name)}"><div>
+    <div class="idea"><img src="${svgSrc(i.svg)}" ${i.image ? `data-img="${esc(i.image)}"` : ''} alt="Mockup of ${esc(i.name)}" class="${i.image ? 'photo' : ''}"><div>
       <div>${esc(i.pitch || '')}</div>
       <ul>${(i.features || []).map((f) => `<li>${esc(f)}</li>`).join('')}</ul>
       <div class="spec">${esc(i.size || '')}${i.holds ? ` · holds ${esc(i.holds)}` : ''}${i.print ? ` · ${esc(i.print.material || '')} ${esc(i.print.infill || '')} · ${esc(i.print.supports || '')}${i.print.grams ? ` · ~${esc(i.print.grams)} g` : ''}${i.print.hours ? ` · ~${esc(i.print.hours)} h` : ''}` : ''}</div>
       ${i.why ? `<div class="t" style="margin-top:4px">${esc(i.why)}</div>` : ''}
-      <div class="btns"><span class="ideafb"><button class="${i.vote === 'yes' ? 'on' : ''}" data-vote="${i.id}" data-v="yes">👍 My style</button><button class="${i.vote === 'no' ? 'on' : ''}" data-vote="${i.id}" data-v="no">👎 Not me</button></span><button data-meshy="${i.id}">Copy Meshy prompt</button><button data-gig="${i.id}">Make it a gig</button><button class="ghost" data-forget="${i.id}">🗑 Delete</button></div>
+      <div class="btns"><span class="ideafb"><button class="${i.vote === 'yes' ? 'on' : ''}" data-vote="${i.id}" data-v="yes">👍 My style</button><button class="${i.vote === 'no' ? 'on' : ''}" data-vote="${i.id}" data-v="no">👎 Not me</button></span>${i.image ? '' : `<button data-mock="${i.id}" title="${esc(i.imageError || '')}">🎨 Photo mockup</button>`}<button data-meshy="${i.id}">Copy Meshy prompt</button><button data-gig="${i.id}">Make it a gig</button><button class="ghost" data-forget="${i.id}">🗑 Delete</button></div>
     </div></div></div>`).join('') || '<div class="card"><div class="t">No ideas yet. Hit "Pitch me ideas".</div></div>';
 }
+// Photo mockups live in your private storage; load each one into its card
+const imgCache = {};
+async function fillIdeaImages() {
+  for (const el of document.querySelectorAll('#ideaList img[data-img]')) {
+    const p = el.dataset.img;
+    try { imgCache[p] ||= URL.createObjectURL(await getFile(p)); el.src = imgCache[p]; } catch { /* keep the sketch */ }
+  }
+}
 async function loadIdeas() {
-  ideas = await items('jar_ideas'); renderIdeas();
+  ideas = await items('jar_ideas'); renderIdeas(); fillIdeaImages();
   const nopes = ideas.filter((i) => i.vote === 'no').length;
   $('ideaTools').innerHTML = ideas.length ? `<button class="ghost" id="delNopes" ${nopes ? '' : 'disabled'}>🗑 Delete all 👎 (${nopes})</button><button class="ghost" id="delUnrated">🗑 Delete all unrated (${ideas.filter((i) => !i.vote).length})</button>` : '';
 }
@@ -516,12 +524,13 @@ async function forgetIdeas(list) {
   note(`Deleted ${list.length} idea${list.length === 1 ? '' : 's'}.`); loadIdeas();
 }
 $('pitch').onclick = async () => {
-  const b = $('pitch'); b.disabled = true; b.textContent = 'Shadow is sketching… (about 30 s)';
+  const b = $('pitch'); b.disabled = true; b.textContent = 'Shadow is designing + rendering… (about 1 min)';
   try {
     const token = await plannerToken(); if (!token) throw new Error('Sign in first');
     const r = await fetch(`${API}/shadow/jar-ideas`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ theme: $('itheme').value.trim(), count: Number($('icount').value) }) });
     const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || `server ${r.status}`);
-    note(`${(j.ideas || []).length} new ideas.`); await loadIdeas();
+    const errs = (j.ideas || []).filter((i) => i.imageError).length;
+    note(`${(j.ideas || []).length} new ideas.${errs ? ' Photo mockups didn\'t render: tap 🎨 to retry.' : ''}`); await loadIdeas();
   } catch (err) { note(`Ideas: ${err.message}`); }
   finally { b.disabled = false; b.textContent = 'Pitch me ideas'; }
 };
@@ -533,6 +542,13 @@ $('ideaTools').addEventListener('click', async (e) => {
   b.disabled = true; await forgetIdeas(list);
 });
 $('ideaList').addEventListener('click', async (e) => {
+  const mk = e.target.closest('[data-mock]');
+  if (mk) {
+    mk.disabled = true; mk.textContent = '🎨 Rendering… (~30 s)';
+    try { await studioCall('/shadow/idea-mockup', { id: mk.dataset.mock }); await loadIdeas(); }
+    catch (err) { mk.disabled = false; mk.textContent = '🎨 Photo mockup'; mk.insertAdjacentHTML('afterend', `<div class="t" style="color:var(--cyan)">${esc(err.message)}</div>`); }
+    return;
+  }
   const v = e.target.closest('[data-vote]');
   if (v) { const idea = ideas.find((x) => x.id === v.dataset.vote), vote = idea.vote === v.dataset.v ? null : v.dataset.v; await patchItem(idea.id, { vote }); idea.vote = vote; renderIdeas(); note(vote ? 'Noted. He learns from this next batch.' : 'Cleared.'); return; }
   const m = e.target.closest('[data-meshy]'), g = e.target.closest('[data-gig]'), f = e.target.closest('[data-forget]');
@@ -755,11 +771,12 @@ $('learnStyle').onclick = async () => {
   finally { loadStyle(); }
 };
 // ── Flavor names for Mylar drops ──
-let fnNames = [], fnKept = [];
-async function loadFlavors() { fnKept = await items('flavor_names'); if (settings.bizFlavorExamples?.length && !$('fnEx').value) $('fnEx').value = settings.bizFlavorExamples.join('\n'); renderFlavors(); }
+let fnNames = [], fnKept = [], fnVotes = [];
+async function loadFlavors() { [fnKept, fnVotes] = await Promise.all([items('flavor_names'), items('flavor_votes')]); if (settings.bizFlavorExamples?.length && !$('fnEx').value) $('fnEx').value = settings.bizFlavorExamples.join('\n'); renderFlavors(); }
 function renderFlavors() {
   const kept = new Set(fnKept.map((k) => k.name.toLowerCase()));
-  $('fnList').innerHTML = fnNames.map((n, i) => `<div class="fn"><span><b>${esc(n.name)}</b><small>${esc([n.combo, n.note].filter(Boolean).join(' · '))}</small></span><span style="display:flex;gap:6px"><button data-fcopy="${i}">⧉</button><button class="${kept.has(n.name.toLowerCase()) ? 'on' : ''}" data-fkeep="${i}">${kept.has(n.name.toLowerCase()) ? '★' : '☆'}</button></span></div>`).join('');
+  const vote = (n) => fnVotes.find((v) => v.name.toLowerCase() === n.toLowerCase())?.vote;
+  $('fnList').innerHTML = fnNames.map((n, i) => `<div class="fn"><span><b>${esc(n.name)}</b><small>${esc([n.combo, n.note].filter(Boolean).join(' · '))}</small></span><span style="display:flex;gap:6px"><button class="${vote(n.name) === 'up' ? 'on' : ''}" data-fvote="${i}" data-v="up" title="More like this">👍</button><button class="${vote(n.name) === 'down' ? 'on' : ''}" data-fvote="${i}" data-v="down" title="Less like this">👎</button><button data-fcopy="${i}">⧉</button><button class="${kept.has(n.name.toLowerCase()) ? 'on' : ''}" data-fkeep="${i}">${kept.has(n.name.toLowerCase()) ? '★' : '☆'}</button></span></div>`).join('');
   $('fnSaved').innerHTML = fnKept.length ? `<div class="h3" style="margin-top:12px">Kept (${fnKept.length})</div>${fnKept.map((k) => `<div class="fn"><span><b>${esc(k.name)}</b><small>${esc(k.combo || '')}</small></span><span style="display:flex;gap:6px"><button data-fcopyk="${k.id}">⧉</button><button data-funkeep="${k.id}">✕</button></span></div>`).join('')}
     <button id="fnCopyAll" style="margin-top:8px">Copy all kept names</button>` : '';
 }
@@ -783,6 +800,12 @@ $('fnGo').onclick = async () => {
 const copyText = (t, msg = 'Copied.') => (navigator.clipboard?.writeText(t) || Promise.reject()).then(() => note(msg)).catch(() => note(t));
 $('tab-ideas').addEventListener('click', async (e) => {
   const t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.fvote) {   // 👍/👎 teach him your taste; ☆ is just for names you want to keep
+    const n = fnNames[+t.dataset.fvote], have = fnVotes.find((v) => v.name.toLowerCase() === n.name.toLowerCase());
+    if (have) await delItem(have.id);
+    if (!have || have.vote !== t.dataset.v) await addItem('flavor_votes', { name: n.name, vote: t.dataset.v, combo: n.combo || '', at: today() });
+    fnVotes = await items('flavor_votes'); renderFlavors(); return;
+  }
   if (t.dataset.fcopy) copyText(fnNames[+t.dataset.fcopy].name);
   if (t.dataset.fcopyk) copyText(fnKept.find((k) => k.id === t.dataset.fcopyk)?.name || '');
   if (t.id === 'fnCopyAll') copyText(fnKept.map((k) => k.name).join('\n'), 'All kept names copied.');

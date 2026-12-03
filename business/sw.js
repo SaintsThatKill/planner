@@ -1,7 +1,7 @@
 // Studio app: keeps the page and hologram available offline; live data always comes from the network.
-const CACHE = 'studio-v15';
+const CACHE = 'studio-v16';
 const BASE = new URL(self.registration.scope).pathname;
-const SHELL = ['./', './index.html', './app.js?v=15', './zip.js?v=1', './manifest.webmanifest', './icon-192.png?v=1', './icon-512.png?v=1'];
+const SHELL = ['./', './index.html', './app.js?v=16', './zip.js?v=1', './manifest.webmanifest', './icon-192.png?v=1', './icon-512.png?v=1'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {

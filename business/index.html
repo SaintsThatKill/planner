@@ -191,6 +191,7 @@
   .fn { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px dashed rgba(var(--red-rgb), .15); }
   .fn b { font-size: 1.02rem; } .fn small { display: block; color: var(--muted); font-size: .78rem; }
   .fn button { padding: 4px 9px; clip-path: none; font-size: .85rem; } .fn button.on { color: var(--yellow-text, #d24a6c); border-color: currentColor; }
+  .idea img.photo { object-fit: cover; background: #111; }
   .ideafb { display: inline-flex; gap: 6px; } .ideafb button.on { background: var(--red); color: var(--ink); }
   .btnlike { display: inline-block; border: 1px solid var(--border); padding: 9px 12px; cursor: pointer; font-size: .8rem; text-transform: none; letter-spacing: 0; background: rgba(var(--panel-rgb), .9); color: var(--text); }
 </style>
@@ -351,7 +352,7 @@
         <div class="fg"><label class="f" style="grid-column:1/-1">Theme (optional)<input id="itheme" placeholder="e.g. holiday drop, sci-fi, stackable travel set"></label>
           <label class="f">How many<select id="icount"><option>3</option><option selected>4</option><option>6</option></select></label></div>
         <button class="primary" id="pitch" style="width:100%">Pitch me ideas</button>
-        <div class="t" style="margin-top:6px">He sketches a mockup for each and writes a prompt you can paste into Meshy to get a 3D model. About 5-10 cents a batch.</div>
+        <div class="t" style="margin-top:6px">Each idea gets a photo-real mockup (once photo mockups are switched on) plus a Meshy prompt for the 3D model. Character jars that screw open are his specialty now.</div>
       </div>
       <div class="btns" id="ideaTools" style="margin:6px 0"></div>
       <div id="ideaList"></div>
@@ -364,7 +365,7 @@
         <button class="ghost" id="fnExSave" style="margin:4px 0 8px">Save my examples</button>
         <button class="primary" id="fnGo" style="width:100%">Give me names</button>
         <div class="t" id="fnStatus" style="margin-top:6px"></div>
-        <div class="t" style="margin-top:6px">Like "Rugrat Runtz". Tap ☆ to keep a name; he learns from the ones you keep. About 1 cent a batch.</div>
+        <div class="t" style="margin-top:6px">Like "Rugrat Runtz". 👍 / 👎 teach him your taste, ☆ keeps a name in your list. About 1 cent a batch.</div>
         <div id="fnList"></div>
         <div id="fnSaved"></div>
       </div>
@@ -377,6 +378,6 @@
   requestAnimationFrame(tick); })();
 </script>
 <script src="zip.js?v=1"></script>
-<script src="app.js?v=15"></script>
+<script src="app.js?v=16"></script>
 </body>
 </html>
