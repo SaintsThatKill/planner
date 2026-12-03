@@ -949,7 +949,7 @@ document.getElementById('openAlerts').onclick = async () => {
 document.getElementById('closeAlerts').onclick = () => { document.getElementById('alertsPanel').hidden = true; };
 document.getElementById('alertsPanel').addEventListener('click', (e) => { if (e.target.id === 'alertsPanel') e.target.hidden = true; });
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((r) => r.update()).catch(() => {});
 
 
 
