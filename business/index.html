@@ -171,6 +171,18 @@
   .streak { font: .75rem var(--mono); border: 1px solid var(--red-dim); padding: 4px 8px; color: var(--text); }
   .streak b { color: var(--cyan); }
   .note { text-align: center; font: .7rem var(--mono); color: var(--muted); margin-top: 16px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; } .chips button { padding: 5px 10px; font-size: .7rem; clip-path: none; } .chips button.on { background: var(--red); color: var(--ink); border-color: var(--red); }
+  .lib { border-top: 1px dashed rgba(var(--red-rgb), .2); padding: 10px 0; }
+  .lib .hd { display: flex; gap: 10px; align-items: center; cursor: pointer; }
+  .lib .hd img { width: 64px; height: 64px; object-fit: cover; border: 1px solid var(--border); background: #111; flex: none; }
+  .lib .hd b { display: block; } .lib .hd small { color: var(--muted); font-size: .78rem; }
+  .lib .body { margin-top: 8px; } .lib .body[hidden] { display: none; }
+  .lib .parts { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+  .lib .part { border: 1px solid var(--border); padding: 6px; font-size: .78rem; } .lib .part img { width: 100%; aspect-ratio: 1; object-fit: cover; background: #111; }
+  .lib .part label { display: flex; gap: 6px; align-items: flex-start; text-transform: none; letter-spacing: 0; font-size: .8rem; }
+  .lib .opts { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; align-items: center; }
+  .lib .opts select { font-size: 16px; padding: 5px; background: rgba(var(--panel-rgb),.9); color: var(--text); border: 1px solid var(--border); }
+  .lib .tot { font: 700 1.05rem var(--body); color: var(--red); margin: 6px 0; } .lib .path { font: .68rem var(--mono); color: var(--muted); word-break: break-all; }
   .refgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; margin-top: 6px; }
   .ref { position: relative; border: 1px solid var(--border); background: #111; aspect-ratio: 1; overflow: hidden; }
   .ref img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -258,6 +270,12 @@
     </section>
 
     <section id="tab-models" hidden>
+      <div class="card"><h2>My STL library</h2>
+        <input id="libQ" placeholder="Search: Don Julio, Kaws, lean, grinder…" autocomplete="off" style="width:100%;font-size:16px;padding:9px;background:rgba(var(--panel-rgb),.9);color:var(--text);border:1px solid var(--border)">
+        <div class="chips" id="libGroups"></div>
+        <div class="t" id="libInfo"></div>
+        <div id="libList"></div>
+      </div>
       <div class="card"><h2>Add a model</h2>
         <label class="f">STL or OBJ file<input type="file" id="stl" accept=".stl,.obj,model/stl,application/sla,application/octet-stream"></label>
         <canvas id="pv" width="360" height="360"></canvas>
@@ -353,6 +371,6 @@
   requestAnimationFrame(tick); })();
 </script>
 <script src="zip.js?v=1"></script>
-<script src="app.js?v=11"></script>
+<script src="app.js?v=12"></script>
 </body>
 </html>

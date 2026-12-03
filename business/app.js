@@ -525,6 +525,78 @@ $('ideaList').addEventListener('click', async (e) => {
   if (f) { if (!f.dataset.sure) { f.dataset.sure = '1'; f.textContent = 'Sure?'; return; } await delItem(idea.id); loadIdeas(); }
 });
 
+// ── My STL library: every design from the SPS STL folder, pre-sliced for the Bambu A1 ──
+// Numbers per part at 10-40% infill (+ tree slim supports at 20%), from the same slicer as "Add a model".
+let LIB = null, libGroup = 'All';
+const INF = ['10', '15', '20', '25', '40'];
+async function loadLibrary() {
+  try {
+    const token = await plannerToken(); if (!token) return;
+    const r = await fetch(`${API}/shadow/library`, { headers: { Authorization: `Bearer ${token}` } });
+    LIB = r.ok ? await r.json() : { designs: [] };
+  } catch { LIB = { designs: [] }; }
+  const groups = ['All', ...new Set(LIB.designs.map((d) => d.group))];
+  $('libGroups').innerHTML = groups.map((g) => `<button class="${g === libGroup ? 'on' : ''}" data-lg="${esc(g)}">${esc(g)}</button>`).join('');
+  $('libInfo').textContent = LIB.designs.length ? `${LIB.designs.length} designs · ${LIB.designs.reduce((n, d) => n + d.parts.length, 0)} parts from your ${LIB.source || 'STL folder'}. ${LIB.settings || ''}` : 'Library not loaded yet.';
+  renderLibrary();
+}
+function partNums(p, inf, sup) { const e = sup ? { g: p.slim.g * (p.est[inf].g / p.est['20'].g || 1), min: p.slim.min + (p.est[inf].min - p.est['20'].min) } : p.est[inf]; return { g: e.g, h: e.min / 60 }; }
+function renderLibrary() {
+  if (!LIB) return;
+  const q = $('libQ').value.trim().toLowerCase(), words = q.split(/\s+/).filter(Boolean);
+  const list = LIB.designs.filter((d) => (libGroup === 'All' || d.group === libGroup) && words.every((w) => `${d.name} ${d.group} ${d.parts.map((p) => p.name).join(' ')}`.toLowerCase().includes(w)));
+  $('libList').innerHTML = list.slice(0, 60).map((d) => {
+    const p0 = d.parts[0], g20 = d.parts.reduce((s, p) => s + p.est['20'].g, 0), m20 = d.parts.reduce((s, p) => s + p.est['20'].min, 0);
+    return `<div class="lib" data-lid="${d.id}"><div class="hd"><img src="${p0.thumb}" alt="" loading="lazy"><span><b>${esc(d.name)}</b><small>${esc(d.group)} · ${d.parts.length} part${d.parts.length > 1 ? 's' : ''} · ~${g20.toFixed(0)} g · ${hm(m20 / 60)} · ${money(printCost(g20, m20 / 60, 'PLA').total)} at 20%</small></span></div>
+      <div class="body" hidden></div></div>`;
+  }).join('') + (list.length > 60 ? `<div class="t">${list.length - 60} more. Search to narrow it down.</div>` : '') || '<div class="t">Nothing matches. New designs show up after the next library scan.</div>';
+}
+function libBody(d, box) {
+  const st = box._st || (box._st = { inf: '20', sup: false, mat: 'PLA', pick: d.parts.map(() => true) });
+  const sel = d.parts.filter((_, i) => st.pick[i]), k = (FILAMENTS[st.mat]?.density || 1.24) / 1.24;   // library numbers are PLA; other filaments weigh more or less
+  const tot = sel.reduce((a2, p) => { const n = partNums(p, st.inf, st.sup); return { g: a2.g + n.g * k, h: a2.h + n.h }; }, { g: 0, h: 0 });
+  if (sel.length > 1) tot.h = Math.max(0.05, tot.h - ((sel.length - 1) * A1.prepMin) / 60);   // parts printed together share one warm-up
+  const c = printCost(tot.g, tot.h, st.mat), plate = Math.min(...sel.map((p) => p.perPlate || 1));
+  const threads = d.parts.flatMap((p) => (p.threads || []).map((t) => `${p.name}: ${t.side} thread Ø${t.majorD}/${t.minorD} mm`));
+  box.querySelector('.body').innerHTML = `
+    <div class="parts">${d.parts.map((p, i) => { const n = partNums(p, st.inf, st.sup); return `<div class="part"><img src="${p.thumb}" alt="" loading="lazy"><label><input type="checkbox" data-pick="${i}" ${st.pick[i] ? 'checked' : ''}> <span><b>${esc(p.name)}</b><br>${(n.g * k).toFixed(1)} g · ${hm(n.h)}<br>${p.size.join(' × ')} mm</span></label></div>`; }).join('')}</div>
+    <div class="opts">Infill <select data-opt="inf">${INF.map((x) => `<option ${x === st.inf ? 'selected' : ''}>${x}</option>`).join('')}</select>%
+      <select data-opt="mat">${Object.keys(FILAMENTS).map((m) => `<option ${m === st.mat ? 'selected' : ''}>${m}</option>`).join('')}</select>
+      <label style="display:flex;gap:6px;align-items:center;text-transform:none"><input type="checkbox" data-opt="sup" ${st.sup ? 'checked' : ''}> tree slim supports</label></div>
+    <div class="tot">${sel.length ? `${tot.g.toFixed(1)} g · ${hm(tot.h)} · ${money(c.total)} to print` : 'Pick at least one part'}</div>
+    ${sel.length ? `<div class="t">${money(c.mat)} filament + ${money(c.mach)} printer time · a plate fits ~${plate} sets</div>` : ''}
+    ${threads.length ? `<div class="t">${threads.map(esc).join('<br>')}</div>` : ''}
+    <div class="btns" style="margin-top:6px"><button class="primary" data-lquote="1">Quote this</button><button data-lsave="1">Save to my models</button><button data-lpath="1">Copy file location</button></div>
+    <div class="path">${d.parts.filter((_, i) => st.pick[i]).map((p) => esc(p.path)).join('<br>')}</div>`;
+  box._tot = { ...tot, sel, st };
+}
+$('libQ').addEventListener('input', () => { clearTimeout(renderLibrary.t); renderLibrary.t = setTimeout(renderLibrary, 150); });
+$('libGroups').addEventListener('click', (e) => { const b = e.target.closest('[data-lg]'); if (!b) return; libGroup = b.dataset.lg; $('libGroups').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); renderLibrary(); });
+$('libList').addEventListener('click', async (e) => {
+  const box = e.target.closest('.lib'); if (!box) return;
+  const d = LIB.designs.find((x) => x.id === box.dataset.lid);
+  if (e.target.closest('.hd')) { const b = box.querySelector('.body'); b.hidden = !b.hidden; if (!b.hidden) libBody(d, box); return; }
+  const t = box._tot;
+  if (e.target.closest('[data-lquote]')) {
+    show('quote'); $('qmodel').value = ''; $('qgrams').value = t.g.toFixed(1); $('qhrs').value = t.h.toFixed(2); $('qmat').value = t.st.mat; syncPrice(); calc();
+    note(`${d.name}: ${t.g.toFixed(1)} g, ${hm(t.h)} per set. Set the quantity.`);
+  }
+  if (e.target.closest('[data-lsave]')) {
+    const fit = Math.min(...t.sel.map((p) => p.perPlate || 1));
+    await addItem('models', { name: d.name, grams: +t.g.toFixed(1), hours: +t.h.toFixed(2), costEach: +printCost(t.g, t.h, t.st.mat).total.toFixed(2), perPlate: fit, material: t.st.mat, infill: +t.st.inf, supports: t.st.sup ? 'slim' : 'none', walls: 2, layer: 0.2, size: t.sel[0].size, timeBy: 'library', file: t.sel.map((p) => p.file).join(' + '), fromLibrary: d.id });
+    note(`Saved ${d.name} to your models.`); await loadModels(); renderQuoteModels();
+  }
+  if (e.target.closest('[data-lpath]')) copyText(t.sel.map((p) => p.path).join('\n'), 'File location copied (Downloads › SPS STL on your Mac).');
+});
+$('libList').addEventListener('change', (e) => {
+  const box = e.target.closest('.lib'); if (!box || !box._st) return; const d = LIB.designs.find((x) => x.id === box.dataset.lid);
+  if (e.target.dataset.pick !== undefined) box._st.pick[+e.target.dataset.pick] = e.target.checked;
+  if (e.target.dataset.opt === 'inf') box._st.inf = e.target.value;
+  if (e.target.dataset.opt === 'mat') box._st.mat = e.target.value;
+  if (e.target.dataset.opt === 'sup') box._st.sup = e.target.checked;
+  libBody(d, box);
+});
+
 // ── Your style: Shadow studies your own jars (STL renders + photos) before pitching ──
 // Renders a model to a shaded picture in the browser (z-buffer), so Claude can look at the shape.
 function renderView(mesh, yawDeg, pitchDeg, size = 512) {
@@ -692,7 +764,7 @@ async function loadAll() {
     if (d.waste) $('qwaste').value = d.waste; if (d.rate) $('qrate').value = d.rate; if (d.markup) $('qmark').value = d.markup;
     [materials, orders] = await Promise.all([items('materials'), items('orders')]);
     await loadModels(); renderQuoteModels(); syncPrice(); calc(); renderSupplies(); renderProofOrders();
-    loadQuotes(); loadProofs(); loadIdeas(); loadStyle(); loadFlavors();
+    loadQuotes(); loadProofs(); loadIdeas(); loadStyle(); loadFlavors(); loadLibrary();
     const low = stock().filter((r) => r.bought > 0 && r.pct <= 0.15);
     if (low.length) note(`Running low: ${low.map((r) => r.type).join(', ')}. Check Supplies.`);
   } catch (err) { note(err.message); }
