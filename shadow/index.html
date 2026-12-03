@@ -18,8 +18,8 @@
   :root {
     --bg: #020203; --bg-glow: #08181c; --bg-mid: #040809; --border: #163840; --red-dim: #1d6a75; --red-2: #2fd6e6; --surface-2: #081214;
     --text: #ecf4f5; --muted: #84a2a8; --ink: #021316; --ink-muted: #0e4750;
-    --red: #5ef2ff; --cyan: #ff2bd6; --yellow: #f4e600; --violet: #b14bff; --red-glow: rgba(94, 242, 255, 0.35);
-    --red-rgb: 94, 242, 255; --cyan-rgb: 255, 43, 214; --yellow-rgb: 244, 230, 0; --panel-rgb: 8, 5, 10; --panel-hi-rgb: 18, 10, 22;
+    --red: #5ef2ff; --cyan: #ff3a46; --yellow: #ff2bd6; --violet: #b14bff; --red-glow: rgba(94, 242, 255, 0.35);
+    --red-rgb: 94, 242, 255; --cyan-rgb: 255, 58, 70; --yellow-rgb: 255, 43, 214; --panel-rgb: 8, 5, 10; --panel-hi-rgb: 18, 10, 22;
     --shade-rgb: 0, 0, 0; --yellow-text: var(--yellow);
     --mono: 'Share Tech Mono', ui-monospace, monospace; --body: 'Rajdhani', system-ui, sans-serif;
   }
@@ -49,13 +49,18 @@
   @keyframes boot-pulse { 50% { box-shadow: 0 0 40px rgba(var(--yellow-rgb), .55), 0 0 90px rgba(var(--red-rgb), .5); } }
   .boot-title { font: 700 1.25rem var(--body); text-transform: uppercase; letter-spacing: .18em; color: var(--red); text-align: center; text-shadow: 0 0 14px var(--red-glow); }
   .boot-bar { width: min(300px, 80vw); height: 6px; border: 1px solid var(--red-dim); background: rgba(0,0,0,.5); }
-  .boot-bar > div { height: 100%; width: 4%; background: linear-gradient(90deg, var(--red), var(--yellow)); box-shadow: 0 0 10px var(--red-glow); }
+  .boot-bar > div { height: 100%; width: 4%; background: linear-gradient(90deg, var(--red), var(--cyan)); box-shadow: 0 0 10px var(--red-glow); }
   .boot-pct { width: min(300px, 80vw); margin-top: -12px; text-align: right; font: .72rem var(--mono); color: var(--yellow); letter-spacing: .1em; }
   .boot-log { width: min(300px, 80vw); min-height: 6.5em; font: .72rem/1.5 var(--mono); letter-spacing: .1em; color: var(--muted); }
   body { padding: calc(env(safe-area-inset-top) + 14px) 14px calc(env(safe-area-inset-bottom) + 24px); }
-  .top { display: flex; justify-content: space-between; align-items: baseline; max-width: 980px; margin: 0 auto; }
-  h1 { margin: 0; font: 700 1.7rem var(--body); letter-spacing: .3em; color: var(--red); text-shadow: 0 0 14px var(--red-glow); text-transform: uppercase; }
-  .sys { font: .72rem var(--mono); color: var(--cyan); letter-spacing: .12em; }
+  .top { max-width: 980px; margin: 0 auto; padding: 4px 0 2px; }
+  h1 { margin: 0; font: 700 1.6rem var(--body); letter-spacing: .14em; color: var(--red); text-shadow: 0 0 14px var(--red-glow); text-transform: uppercase; }
+  .sys { font: .72rem var(--mono); color: var(--red); letter-spacing: .14em; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+  .app-name { cursor: text; display: inline-flex; align-items: center; gap: 8px; }
+  .edit-hint { font-size: .8rem; color: var(--muted); opacity: .5; text-shadow: none; }
+  .reset-name { font-size: .85rem; padding: 0 4px; background: none; border: 0; color: var(--muted); clip-path: none; text-shadow: none; }
+  .name-input { font: 700 1.3rem var(--body); text-transform: uppercase; letter-spacing: .14em; color: var(--red); background: rgba(0,0,0,.5); border: 1px solid var(--red); padding: 2px 10px; width: min(460px, 80vw); }
+  @media (max-width: 640px) { h1 { font-size: 1.05rem; letter-spacing: .1em; } .name-input { font-size: 1rem; } .sys { font-size: .6rem; } }
   .badge { font: .65rem var(--mono); color: var(--yellow); border: 1px solid rgba(244,230,0,.5); padding: 1px 6px; letter-spacing: .1em; }
   .stage { position: relative; max-width: 980px; margin: 6px auto 0; display: grid; place-items: center; }
   canvas { width: min(96%, 440px); height: auto; aspect-ratio: 760 / 900; display: block; }
@@ -71,7 +76,7 @@
   @media (min-width: 760px) { .grid { grid-template-columns: 1fr 1fr; } .wide { grid-column: 1 / -1; } }
   .card { position: relative; background: linear-gradient(180deg, rgba(var(--panel-hi-rgb), .94), rgba(var(--panel-rgb), .94)); border: 1px solid var(--red);
     box-shadow: 0 0 0 1px rgba(var(--red-rgb), .08), 0 0 22px rgba(var(--red-rgb), .18), inset 0 0 40px rgba(var(--red-rgb), .05); padding: 14px 16px 16px; }
-  .card::after { content: ''; position: absolute; right: -1px; bottom: -1px; border: 7px solid transparent; border-right-color: var(--red); border-bottom-color: var(--red); }
+  .card::after { content: ''; position: absolute; right: -1px; bottom: -1px; border: 7px solid transparent; border-right-color: var(--cyan); border-bottom-color: var(--cyan); }
   .card h2 { margin: -14px -16px 12px; padding: 6px 12px; min-height: 32px; background: linear-gradient(90deg, var(--red), var(--red-2)); color: var(--ink); font: 700 .9rem var(--body); letter-spacing: .14em; text-transform: uppercase; display: flex; justify-content: space-between; align-items: center; }
   .card h2 span { color: var(--ink-muted); font: .7rem var(--mono); letter-spacing: .05em; text-transform: none; }
   .row { display: grid; grid-template-columns: 58px 1fr; gap: 8px; padding: 6px 0; border-bottom: 1px dashed rgba(255,255,255,.07); font-size: .95rem; }
@@ -113,7 +118,7 @@
   .presets button { font-size: .72rem; padding: 7px 10px; display: inline-flex; gap: 6px; align-items: center; }
   .presets button.active { border-color: var(--yellow); color: var(--yellow-text); }
   .sw { display: inline-flex; } .sw i { width: 9px; height: 14px; display: block; }
-  .h3 { font: 700 .78rem var(--body); text-transform: uppercase; letter-spacing: .1em; color: var(--red); margin: 14px 0 6px; } .h3::before { content: '// '; color: var(--muted); }
+  .h3 { font: 700 .78rem var(--body); text-transform: uppercase; letter-spacing: .1em; color: var(--red); margin: 14px 0 6px; } .h3::before { content: '// '; color: var(--cyan); }
   .frow { display: flex; gap: 6px; margin-top: 6px; } .frow input { flex: 1; font-size: 16px; padding: 8px; background: rgba(var(--panel-rgb), .9); color: var(--text); border: 1px solid var(--border); }
   button.primary { background: var(--yellow); color: var(--ink); border-color: var(--yellow); }
   .linkish { background: none; border: 0; color: var(--muted); text-decoration: underline; clip-path: none; padding: 8px 0; font-size: .75rem; }
@@ -140,8 +145,8 @@
     <div class="boot-log" id="bootLog"></div>
   </div>
   <div class="top">
-    <h1 class="glitch" data-text="SHADOW">SHADOW</h1>
-    <div class="topr"><span class="sys" id="clock"></span><button class="ico" id="openColors" aria-label="Colors">◐</button><button class="ico" id="openAlerts" aria-label="Notifications">🔔</button></div>
+    <div id="nameSlot"><h1 class="glitch app-name" id="appName" data-text="Shadow">Shadow<span class="edit-hint">✎</span></h1></div>
+    <div class="sys">SYS.ONLINE <span class="blink">▮</span> <span id="clock"></span><button class="ico" id="openColors" aria-label="Colors">◐</button><button class="ico" id="openAlerts" aria-label="Notifications">🔔</button></div>
   </div>
 
   <div class="stage">
@@ -237,7 +242,7 @@
 })();
 // ── Clock ──
 const clock = document.getElementById('clock');
-setInterval(() => { clock.textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }); }, 1000);
+setInterval(() => { const d = new Date(); clock.textContent = `${d.toLocaleDateString()} · ${d.toLocaleTimeString()}`; }, 1000);
 
 // ── The orb: a dark grey shape that never holds still, glitching when it listens, thinks and speaks ──
 const cv = document.getElementById('orb'), g = cv.getContext('2d');
@@ -793,8 +798,8 @@ async function getSettings() { if (!settingsCache) settingsCache = (await sdb('G
 async function saveSettings(patch) { settingsCache = { ...(settingsCache || {}), ...patch }; return sdb('POST', 'rpc/patch_settings', { p_patch: patch }); }
 
 // ── Colors: same engine as the planner (main, accent, highlight + dark/light); Shadow's default is black with magenta and cyan ──
-const DEFAULT_THEME = { mode: 'dark', main: '#5ef2ff', accent: '#ff2bd6', highlight: '#f4e600' };
-const OLD_DEFAULT = { mode: 'dark', main: '#ff2bd6', accent: '#5ef2ff', highlight: '#f4e600' }; // earlier default: treat as the new one
+const DEFAULT_THEME = { mode: 'dark', main: '#5ef2ff', accent: '#ff3a46', highlight: '#ff2bd6' };
+const OLD_DEFAULTS = [{ mode: 'dark', main: '#ff2bd6', accent: '#5ef2ff', highlight: '#f4e600' }, { mode: 'dark', main: '#5ef2ff', accent: '#ff2bd6', highlight: '#f4e600' }]; // earlier defaults: treat as the new one
 const BUILT_IN = [
   { name: 'Shadow', ...DEFAULT_THEME },
   { name: 'Arasaka', mode: 'dark', main: '#ff3a46', accent: '#5ef2ff', highlight: '#f4e600' },
@@ -825,7 +830,7 @@ function themeVars(t) {
 const sameTheme = (a, b) => ['mode', 'main', 'accent', 'highlight'].every((k) => String(a?.[k]).toLowerCase() === String(b?.[k]).toLowerCase());
 let theme = (() => { try { return JSON.parse(localStorage.getItem('shadow-theme')) || DEFAULT_THEME; } catch { return DEFAULT_THEME; } })();
 function applyTheme(t, save = true) {
-  theme = { ...DEFAULT_THEME, ...t }; if (sameTheme(theme, OLD_DEFAULT)) theme = { ...DEFAULT_THEME }; const root = document.documentElement, vars = themeVars(theme), isDef = sameTheme(theme, DEFAULT_THEME);
+  theme = { ...DEFAULT_THEME, ...t }; if (OLD_DEFAULTS.some((o) => sameTheme(theme, o))) theme = { ...DEFAULT_THEME }; const root = document.documentElement, vars = themeVars(theme), isDef = sameTheme(theme, DEFAULT_THEME);
   for (const [k, val] of Object.entries(vars)) { if (isDef) root.style.removeProperty(k); else root.style.setProperty(k, val); }
   try { localStorage.setItem('shadow-theme', JSON.stringify(theme)); if (isDef) localStorage.removeItem('shadow-theme-vars'); else localStorage.setItem('shadow-theme-vars', JSON.stringify(vars)); } catch { /* full */ }
   document.querySelector('meta[name="theme-color"]').setAttribute('content', isDef ? '#020203' : vars['--bg']);
@@ -938,6 +943,34 @@ document.getElementById('alertsPanel').addEventListener('click', (e) => { if (e.
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 
+
+// ── Editable name at the top (tap to rename, like the planner) ──
+const DEFAULT_NAME = 'Shadow';
+let appTitle = (() => { try { return localStorage.getItem('shadow-name') || DEFAULT_NAME; } catch { return DEFAULT_NAME; } })();
+function showName() {
+  const slot = document.getElementById('nameSlot'), custom = appTitle !== DEFAULT_NAME;
+  slot.innerHTML = `<h1 class="glitch app-name" data-text="${esc(appTitle)}">${esc(appTitle)}<span class="edit-hint">✎</span>${custom ? '<button class="reset-name" id="resetName" title="Back to Shadow">⟲</button>' : ''}</h1>`;
+  document.title = appTitle;
+  slot.querySelector('h1').onclick = (e) => { if (e.target.id === 'resetName') return; editName(); };
+  const r = document.getElementById('resetName'); if (r) r.onclick = (e) => { e.stopPropagation(); setName(DEFAULT_NAME); };
+}
+function setName(v) {
+  appTitle = v || DEFAULT_NAME;
+  try { localStorage.setItem('shadow-name', appTitle); } catch { /* full */ }
+  showName();
+  saveSettings({ shadowName: appTitle }).catch(() => {});
+}
+function editName() {
+  const slot = document.getElementById('nameSlot');
+  slot.innerHTML = `<input class="name-input" maxlength="40" aria-label="App name">`;
+  const box = slot.querySelector('input'); box.value = appTitle; box.focus(); box.select();
+  let done = false;
+  const commit = (save) => { if (done) return; done = true; const v = box.value.trim(); if (save && v && v !== appTitle) setName(v); else showName(); };
+  box.onblur = () => commit(true);
+  box.onkeydown = (e) => { if (e.key === 'Enter') commit(true); if (e.key === 'Escape') commit(false); };
+}
+showName();
+(async () => { try { const st = await getSettings(); if (st.shadowName && st.shadowName !== appTitle) { appTitle = st.shadowName; try { localStorage.setItem('shadow-name', appTitle); } catch { /* full */ } showName(); } } catch { /* signed out */ } })();
 // ── Self-updating: when a new version of Shadow is published, the app reloads itself the next time you open it ──
 (() => {
   const hash = (t) => { let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return h; };
