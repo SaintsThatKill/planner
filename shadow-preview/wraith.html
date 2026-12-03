@@ -400,7 +400,7 @@ function speakLocal(text, thenListen = true) {
 
 // ── Shadow's real voice ("Johnny V2" on ElevenLabs), played through the worker ──
 // The worker holds the keys; the page sends the planner login so only you can use it.
-const SHADOW_API = new URLSearchParams(location.search).get('api') || localStorage.getItem('shadow-api') || '';
+const SHADOW_API = new URLSearchParams(location.search).get('api') || localStorage.getItem('shadow-api') || 'https://the-net-production-5ad6b4b8.up.railway.app';
 if (new URLSearchParams(location.search).get('api')) localStorage.setItem('shadow-api', SHADOW_API);
 let actx = null, analyser = null, abuf = null, playing = null;
 function unlockAudio() { // runs inside a tap: after this, iPhone lets Shadow's replies play on their own
