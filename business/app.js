@@ -580,20 +580,31 @@ function renderLibrary() {
   const q = $('libQ').value.trim().toLowerCase(), words = q.split(/\s+/).filter(Boolean);
   const list = LIB.designs.filter((d) => (libGroup === 'All' || d.group === libGroup) && words.every((w) => `${d.name} ${d.group} ${d.parts.map((p) => p.name).join(' ')}`.toLowerCase().includes(w)));
   $('libList').innerHTML = list.slice(0, 40).map((d) => {
-    const p0 = d.parts[0], g20 = d.parts.reduce((s, p) => s + p.est['20'].g, 0), m20 = d.parts.reduce((s, p) => s + p.est['20'].min, 0);
+    const p0 = d.parts[0], dp = defaultPick(d.parts), use = d.parts.filter((_, i) => dp[i]);
+    const g20 = use.reduce((s, p) => s + p.est['20'].g, 0), m20 = use.reduce((s, p) => s + p.est['20'].min, 0) - (use.length - 1) * A1.prepMin;
     return `<div class="lib" data-lid="${d.id}"><div class="hd"><img src="${p0.thumb}" alt="" loading="lazy"><span><b>${esc(d.name)}</b><small>${esc(d.group)} · ${d.parts.length} part${d.parts.length > 1 ? 's' : ''} · ~${g20.toFixed(0)} g · ${hm(m20 / 60)} · ${money(printCost(g20, m20 / 60, 'PLA').total)} at 20%</small></span></div>
       <div class="body" hidden></div></div>`;
   }).join('') + (list.length > 40 ? `<div class="t">${list.length - 40} more. Search to narrow it down.</div>` : '') || '<div class="t">Nothing matches. New designs show up after the next library scan.</div>';
 }
+// Folders often hold several versions of the same piece (Ver 2, Ver 4, Left/Right...).
+// Start with one top + one bottom when the names say so, otherwise just the first file; tick more yourself.
+function defaultPick(parts) {
+  const top = parts.findIndex((p) => /\b(top|lid|cap|hat)\b/i.test(p.name)), bot = parts.findIndex((p) => /\b(bottom|base|body|cup|jar|container|pot|can)\b/i.test(p.name));
+  const pick = parts.map(() => false);
+  if (top >= 0) pick[top] = true; if (bot >= 0 && bot !== top) pick[bot] = true;
+  if (!pick.some(Boolean)) pick[0] = true;
+  return pick;
+}
 function libBody(d, box) {
-  const st = box._st || (box._st = { inf: '20', sup: false, mat: 'PLA', pick: d.parts.map(() => true) });
+  const st = box._st || (box._st = { inf: '20', sup: false, mat: 'PLA', pick: defaultPick(d.parts) });
   const sel = d.parts.filter((_, i) => st.pick[i]), k = (FILAMENTS[st.mat]?.density || 1.24) / 1.24;   // library numbers are PLA; other filaments weigh more or less
   const tot = sel.reduce((a2, p) => { const n = partNums(p, st.inf, st.sup); return { g: a2.g + n.g * k, h: a2.h + n.h }; }, { g: 0, h: 0 });
   if (sel.length > 1) tot.h = Math.max(0.05, tot.h - ((sel.length - 1) * A1.prepMin) / 60);   // parts printed together share one warm-up
   const c = printCost(tot.g, tot.h, st.mat), plate = Math.min(...sel.map((p) => p.perPlate || 1));
   const threads = d.parts.flatMap((p) => (p.threads || []).map((t) => `${p.name}: ${t.side} thread Ø${t.majorD}/${t.minorD} mm`));
   box.querySelector('.body').innerHTML = `
-    <div class="parts">${d.parts.map((p, i) => { const n = partNums(p, st.inf, st.sup); return `<div class="part"><img src="${p.thumb}" alt="" loading="lazy"><label><input type="checkbox" data-pick="${i}" ${st.pick[i] ? 'checked' : ''}> <span><b>${esc(p.name)}</b><br>${(n.g * k).toFixed(1)} g · ${hm(n.h)}<br>${p.size.join(' × ')} mm</span></label></div>`; }).join('')}</div>
+    <div class="parts">${d.parts.map((p, i) => { const n = partNums(p, st.inf, st.sup); return `<div class="part ${st.pick[i] ? '' : 'off'}"><img src="${p.thumb}" alt="" loading="lazy"><label><input type="checkbox" data-pick="${i}" ${st.pick[i] ? 'checked' : ''}><span><b>${esc(p.name)}</b><br>${(n.g * k).toFixed(1)} g · ${hm(n.h)}<br>${p.size.map((x) => Math.round(x)).join('×')} mm</span></label></div>`; }).join('')}</div>
+    ${d.parts.length > 2 ? '<div class="t" style="margin:6px 0">Tick the files you actually print together (some are alternate versions).</div>' : ''}
     <div class="opts">Infill <select data-opt="inf">${INF.map((x) => `<option ${x === st.inf ? 'selected' : ''}>${x}</option>`).join('')}</select>%
       <select data-opt="mat">${Object.keys(FILAMENTS).map((m) => `<option ${m === st.mat ? 'selected' : ''}>${m}</option>`).join('')}</select>
       <label style="display:flex;gap:6px;align-items:center;text-transform:none"><input type="checkbox" data-opt="sup" ${st.sup ? 'checked' : ''}> tree slim supports</label></div>
@@ -786,11 +797,13 @@ const catOf = (k) => k.category || String(k.combo || '').split('+').slice(1).joi
 function renderNameLib() {
   const cats = [...new Set(fnKept.map(catOf))].sort();
   if (nlCat !== 'All' && !cats.includes(nlCat)) nlCat = 'All';
-  $('nlCats').innerHTML = ['All', ...cats].map((c) => `<button class="${c === nlCat ? 'on' : ''}" data-nlc="${esc(c)}">${esc(c)} ${c === 'All' ? fnKept.length : fnKept.filter((k) => catOf(k) === c).length}</button>`).join('');
+  $('nlCats').innerHTML = ['All', ...cats].map((c) => `<button class="${c === nlCat ? 'on' : ''}" data-nlc="${esc(c)}">${c === 'All' ? 'Newest' : esc(c)} ${c === 'All' ? Math.min(12, fnKept.length) : fnKept.filter((k) => catOf(k) === c).length}</button>`).join('');
   $('nlCatList').innerHTML = cats.map((c) => `<option value="${esc(c)}">`).join('');
   const q = $('nlQ').value.trim().toLowerCase();
-  const list = fnKept.filter((k) => (nlCat === 'All' || catOf(k) === nlCat) && (!q || `${k.name} ${catOf(k)} ${k.note || ''}`.toLowerCase().includes(q)));
+  const all = fnKept.filter((k) => (nlCat === 'All' || catOf(k) === nlCat) && (!q || `${k.name} ${catOf(k)} ${k.note || ''}`.toLowerCase().includes(q)));
+  const recentOnly = nlCat === 'All' && !q && all.length > 12, list = recentOnly ? all.slice(0, 12) : all;   // "All" = your 12 newest; pick a category or search for the rest
   $('fnSaved').innerHTML = list.length ? list.map((k) => `<div class="fn"><span><b>${esc(k.name)}</b><small>${esc(catOf(k))}${k.source === 'mine' ? ' · yours' : ''}${k.note ? ` · ${esc(k.note)}` : ''}</small></span><span style="display:flex;gap:6px"><button data-fcopyk="${k.id}">⧉</button><button data-fcat="${k.id}" title="Change category">🏷</button><button data-funkeep="${k.id}">✕</button></span></div>`).join('')
+    + (recentOnly ? `<div class="t" style="margin-top:6px">Showing your 12 newest of ${all.length}. Pick a category or search to see the rest.</div>` : '')
     + `<button id="fnCopyAll" style="margin-top:8px">Copy ${list.length} name${list.length === 1 ? '' : 's'}</button>` : '<div class="t">No names here yet.</div>';
 }
 $('nlQ').addEventListener('input', renderNameLib);
@@ -831,7 +844,7 @@ $('tab-names').addEventListener('click', async (e) => {
   }
   if (t.dataset.fcopy) copyText(fnNames[+t.dataset.fcopy].name);
   if (t.dataset.fcopyk) copyText(fnKept.find((k) => k.id === t.dataset.fcopyk)?.name || '');
-  if (t.id === 'fnCopyAll') { const q = $('nlQ').value.trim().toLowerCase(); copyText(fnKept.filter((k) => (nlCat === 'All' || catOf(k) === nlCat) && (!q || `${k.name} ${catOf(k)}`.toLowerCase().includes(q))).map((k) => k.name).join('\n'), 'Names copied.'); }
+  if (t.id === 'fnCopyAll') { const q = $('nlQ').value.trim().toLowerCase(); let l = fnKept.filter((k) => (nlCat === 'All' || catOf(k) === nlCat) && (!q || `${k.name} ${catOf(k)}`.toLowerCase().includes(q))); if (nlCat === 'All' && !q) l = l.slice(0, 12); copyText(l.map((k) => k.name).join('\n'), 'Names copied.'); }
   if (t.id === 'fnClear') { if (!t.dataset.sure) { t.dataset.sure = '1'; t.textContent = 'Tap again to clear'; return; } fnNames = []; renderFlavors(); $('fnStatus').textContent = 'Cleared. Your 👍/👎 and kept names are saved.'; return; }
   if (t.id === 'fnKeepUp') {
     const have = new Set(fnKept.map((k) => k.name.toLowerCase())), ups = fnNames.filter((n) => fnVotes.some((v) => v.vote === 'up' && v.name.toLowerCase() === n.name.toLowerCase()) && !have.has(n.name.toLowerCase()));
