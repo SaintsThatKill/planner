@@ -165,7 +165,9 @@
   .wrap { max-width: 900px; margin: 0 auto; padding: 0 10px 30px; }
   textarea { font-size: 16px; width: 100%; padding: 10px; background: rgba(var(--panel-rgb), .9); color: var(--text); border: 1px solid var(--border); font-family: var(--body); }
   .btns { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; } .btns button { flex: 1; padding: 13px; min-width: 130px; }
-  .bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between; margin: 8px 0; }
+  .pbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between; margin: 10px 0; }
+  .pbar .prog { flex: 1 1 140px; }
+  body::after { display: none; }   /* no scanlines over the client's artwork */
   .prog { font: .8rem var(--mono); color: var(--muted); }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; margin-top: 10px; }
   .grid.one { grid-template-columns: 1fr; }
@@ -201,7 +203,7 @@
   <div class="card" style="margin-top:12px"><h2 id="ttl">Proof</h2>
     <div class="t" id="who"></div>
     <div id="notes" style="margin:6px 0"></div>
-    <div class="bar"><span class="prog" id="prog"></span><button id="dlAll">⬇ Download all</button></div>
+    <div class="pbar"><span class="prog" id="prog"></span><button id="dlAll">⬇ Download all</button></div>
     <div class="t">Approve each piece or ask for changes right under it. Tap a picture to see it full size.</div>
     <div class="grid" id="grid"></div>
     <div id="act">
