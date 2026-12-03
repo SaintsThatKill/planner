@@ -100,52 +100,85 @@ function parseMesh(buf, name) {
   }
   return { tri, volume: Math.abs(vol), area, size: hi.map((h, i) => h - lo[i]), triangles: tri.length / 9, center: hi.map((h, i) => (h + lo[i]) / 2) };
 }
-// Grams for an FDM print: solid outer shell (walls + top/bottom) plus infill inside, at the material's density.
-function grams(mesh, o) {
-  const s = o.scale / 100, s3 = s * s * s, s2 = s * s, unit = o.units === 'in' ? 25.4 : o.units === 'cm' ? 10 : 1;
-  const vol = mesh.volume * s3 * unit ** 3, area = mesh.area * s2 * unit ** 2;          // mm³, mm²
-  const shellT = (o.walls * 0.42 + o.topBottom) / 2;                                     // average skin thickness, mm
-  const shell = Math.min(vol, area * shellT), inner = Math.max(0, vol - shell);
-  const cm3 = (shell + inner * (o.infill / 100)) / 1000;
-  return { grams: cm3 * (FILAMENTS[o.material]?.density || 1.24) * (1 + o.extra / 100), solidCm3: vol / 1000, size: mesh.size.map((d) => d * s * unit) };
+// ── Slicer-style estimate ──
+// Cuts the model into layers like Bambu Studio does, measures each layer's outline (perimeter) and filled area,
+// then works out walls, top/bottom skins and sparse infill layer by layer. Settings default to the Bambu A1
+// 0.20 mm Standard profile (0.42/0.45 mm walls, 2 loops, 5 top / 3 bottom layers, outer 200 / inner 300 mm/s).
+const A1 = { bed: 256, prepMin: 6.25, lapseS: 1.3, outer: 200, inner: 300, infill: 270, skin: 200, maxFlow: 21, accel: 0.62, layerS: 0.9, minLayerS: 4, partS: 1.2 };
+function layersOf(mesh, h, k) {   // [{ a: filled mm², p: outline mm }] per layer, model scaled by k
+  const key = `${h}|${k}`; if (mesh._layers?.key === key) return mesh._layers.v;
+  const T = mesh.tri, nt = T.length / 9; let zmin = Infinity, zmax = -Infinity;
+  for (let i = 2; i < T.length; i += 3) { if (T[i] < zmin) zmin = T[i]; if (T[i] > zmax) zmax = T[i]; }
+  const n = Math.max(1, Math.ceil(((zmax - zmin) * k) / h)), A = new Float64Array(n), P = new Float64Array(n);
+  for (let t = 0; t < nt; t++) {
+    const o = t * 9, x = [T[o] * k, T[o + 3] * k, T[o + 6] * k], y = [T[o + 1] * k, T[o + 4] * k, T[o + 7] * k], z = [(T[o + 2] - zmin) * k, (T[o + 5] - zmin) * k, (T[o + 8] - zmin) * k];
+    const nx = (y[1] - y[0]) * (z[2] - z[0]) - (z[1] - z[0]) * (y[2] - y[0]), ny = (z[1] - z[0]) * (x[2] - x[0]) - (x[1] - x[0]) * (z[2] - z[0]);
+    const lo = Math.min(z[0], z[1], z[2]), hi = Math.max(z[0], z[1], z[2]);
+    for (let L = Math.max(0, Math.floor(lo / h - 0.5)); L < n && (L + 0.5) * h <= hi; L++) {
+      const zc = (L + 0.5) * h; if (zc < lo) continue;
+      const pts = [];
+      for (let e = 0; e < 3; e++) { const a2 = e, b2 = (e + 1) % 3; if ((z[a2] - zc) * (z[b2] - zc) < 0) { const f = (zc - z[a2]) / (z[b2] - z[a2]); pts.push(x[a2] + (x[b2] - x[a2]) * f, y[a2] + (y[b2] - y[a2]) * f); } }
+      if (pts.length < 4) continue;
+      let [x1, y1, x2, y2] = pts; if ((x2 - x1) * -ny + (y2 - y1) * nx < 0) { [x1, y1, x2, y2] = [x2, y2, x1, y1]; }   // outline runs counter-clockwise
+      A[L] += (x1 * y2 - x2 * y1) / 2; P[L] += Math.hypot(x2 - x1, y2 - y1);
+    }
+  }
+  const v = Array.from(A, (a, i) => ({ a: Math.abs(a), p: P[i] }));
+  mesh._layers = { key, v }; return v;
 }
-
-// ── Print time on a Bambu Lab A1 (0.4 mm nozzle, PLA, Standard profile) ──
-// Walls/skins print slower than sparse infill; every layer costs travel + retraction time; tiny layers
-// wait for the minimum layer time; each plate starts with heating + auto-leveling.
-const A1 = { bed: 256, startMin: 4.5, wallFlow: 9, infillFlow: 15, layerS: 3.2, perPartLayerS: 1.4, minLayerS: 8 };
-function printTime(mesh, o, n = 1) {
-  const s = o.scale / 100, unit = o.units === 'in' ? 25.4 : o.units === 'cm' ? 10 : 1;
-  const vol = mesh.volume * (s * unit) ** 3, area = mesh.area * (s * unit) ** 2, h = mesh.size[2] * s * unit;
-  const shellT = (o.walls * 0.42 + o.topBottom) / 2, shell = Math.min(vol, area * shellT), infill = Math.max(0, vol - shell) * (o.infill / 100);
-  const layers = Math.max(1, Math.ceil(h / (o.layer || 0.2)));
-  const flowFactor = 0.2 / (o.layer || 0.2) * 0.35 + 0.65;           // thinner layers = more moves for the same plastic
-  const extrudeS = (shell / A1.wallFlow + infill / A1.infillFlow) * flowFactor * (1 + o.extra / 100);
-  const perLayer = Math.max(A1.minLayerS, (extrudeS * n) / layers + A1.layerS + A1.perPartLayerS * (n - 1));
-  return (A1.startMin * 60 + perLayer * layers) / 3600;                 // hours for n copies on one plate
+function slice(mesh, o) {
+  const k = (o.scale / 100) * (o.units === 'in' ? 25.4 : o.units === 'cm' ? 10 : 1), h = o.layer || 0.2;
+  const L = layersOf(mesh, h, k), loops = Math.max(1, o.walls), wallW = 0.42 + 0.45 * (loops - 1);
+  const top = Math.max(1, Math.round((o.topBottom || 1.0) / h)), bottom = Math.max(1, Math.round(((o.topBottom || 1.0) * 0.6) / h));
+  const capped = (v, w) => Math.min(v, A1.maxFlow / (w * h));        // volumetric flow limit of the A1 hotend
+  let vol = 0; const perLayerS = [];
+  for (let i = 0; i < L.length; i++) {
+    const { a, p } = L[i]; if (a < 0.01) { perLayerS.push(0); continue; }
+    let lowN = a; for (let j = i - bottom; j <= i + top; j++) { const n2 = j < 0 || j >= L.length ? 0 : L[j].a; if (n2 < lowN) lowN = n2; }
+    const wallA = Math.min(a, p * wallW), rest = a - wallA, skinA = rest * Math.min(1, Math.max(0, (a - lowN) / a)), sparseA = (rest - skinA) * (o.infill / 100);
+    vol += (wallA + skinA + sparseA) * h;
+    const tOuter = p / (capped(A1.outer, 0.42) * A1.accel), tInner = (p * (loops - 1)) / (capped(A1.inner, 0.45) * A1.accel);
+    const tSkin = skinA / 0.42 / (capped(A1.skin, 0.42) * A1.accel), tSparse = sparseA / 0.45 / (capped(A1.infill, 0.45) * A1.accel);
+    perLayerS.push(tOuter + tInner + tSkin + tSparse + A1.layerS * Math.max(0, p / 400 - 1));
+  }
+  return { cm3: (vol / 1000) * (1 + o.extra / 100), perLayerS, layers: L.length };
+}
+function grams(mesh, o) {
+  const s = slice(mesh, o), k = (o.scale / 100) * (o.units === 'in' ? 25.4 : o.units === 'cm' ? 10 : 1);
+  const raw = s.cm3 * (FILAMENTS[o.material]?.density || 1.24);
+  return { grams: raw * (calib().g || 1), rawGrams: raw, solidCm3: (mesh.volume * k ** 3) / 1000, size: mesh.size.map((d) => d * k) };
+}
+function printTime(mesh, o, n = 1, raw = false) {   // hours for n copies on one plate, prep + timelapse included
+  const s = slice(mesh, o);
+  let sec = A1.prepMin * 60;
+  for (const t of s.perLayerS) if (t > 0) sec += Math.max(A1.minLayerS, t * n + A1.layerS + A1.partS * (n - 1)) + (o.timelapse ? A1.lapseS : 0);
+  return (sec / 3600) * (raw ? 1 : (calib().t || 1));
 }
 function perPlate(mesh, o) {
-  const s = o.scale / 100, unit = o.units === 'in' ? 25.4 : o.units === 'cm' ? 10 : 1;
-  const w = mesh.size[0] * s * unit + 6, d = mesh.size[1] * s * unit + 6;
+  const k = (o.scale / 100) * (o.units === 'in' ? 25.4 : o.units === 'cm' ? 10 : 1);
+  const w = mesh.size[0] * k + 6, d = mesh.size[1] * k + 6;
   return Math.max(1, Math.floor(A1.bed / w) * Math.floor(A1.bed / d));
 }
+// Your slicer's numbers for one model teach the estimate (stored in your settings, applies to every model)
+const calib = () => settings.bizCalib || {};
 const hm = (h) => { const m = Math.round(h * 60); return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`; };
 
 // ── Models tab ──
 let mesh = null, meshName = '';
 const val = (id, d) => { const v = String($(id).value).trim(); const n = Number(v); return v === '' || !Number.isFinite(n) ? d : n; }; // blank = the usual setting
-const optsFromForm = () => ({ infill: val('infill', 20), material: $('mat').value || 'PLA', walls: Math.max(1, val('walls', 2)), topBottom: Math.max(0, val('tb', 0.8)), extra: Math.max(0, val('extra', 3)), scale: Math.max(1, val('scale', 100)), units: $('units').value || 'mm', layer: Number($('layer').value) || 0.2 });
+const optsFromForm = () => ({ infill: val('infill', 20), material: $('mat').value || 'PLA', walls: Math.max(1, val('walls', 2)), topBottom: Math.max(0, val('tb', 1.0)), extra: Math.max(0, val('extra', 0)), scale: Math.max(1, val('scale', 100)), units: $('units').value || 'mm', layer: Number($('layer').value) || 0.2, timelapse: $('lapse').checked });
 function refreshEstimate() {
   if (!mesh) return;
   const o = optsFromForm(), g = grams(mesh, o);
   const one = printTime(mesh, o, 1), fit = perPlate(mesh, o), plate = printTime(mesh, o, fit);
   const hours = val('hrs', 0) || Math.round(one * 100) / 100;
   $('est').innerHTML = `<div class="big">${g.grams.toFixed(1)} g · ${hm(val('hrs', 0) || one)}</div><div class="t">${o.material} · ${o.infill}% infill · ${o.layer} mm layers · ${g.size.map((d) => d.toFixed(1)).join(' × ')} mm · ${mesh.triangles.toLocaleString()} triangles</div>
-    <div class="t">Bambu A1: 1 piece ≈ ${hm(one)} · a full plate of ${fit} ≈ ${hm(plate)} (${hm(plate / fit)} each). Includes ~${A1.startMin} min heat-up and leveling per plate.</div>`;
+    <div class="t">Bambu A1: 1 piece ≈ ${hm(one)} · a full plate of ${fit} ≈ ${hm(plate)} (${hm(plate / fit)} each). Includes ~6 min prep${o.timelapse ? ' + timelapse' : ''} per plate.${calib().g || calib().t ? ' Tuned to your slicer.' : ''}</div>`;
+  $('calRow').hidden = false;
   $('hrs').placeholder = hm(one);
   $('saveModel').disabled = false;
 }
-['infill', 'mat', 'walls', 'tb', 'extra', 'scale', 'units', 'hrs', 'layer'].forEach((id) => $(id).addEventListener('input', refreshEstimate));
+['infill', 'mat', 'walls', 'tb', 'extra', 'scale', 'units', 'hrs', 'layer', 'lapse'].forEach((id) => $(id).addEventListener('input', refreshEstimate));
 $('infill').addEventListener('input', () => { $('infillV').textContent = `${$('infill').value}%`; });
 $('stl').addEventListener('change', async (e) => {
   const f = e.target.files[0]; if (!f) return;
@@ -182,6 +215,22 @@ function drawPreview() {
     }
     requestAnimationFrame(loop);
   })();
+}
+$('calForm').addEventListener('submit', async (e) => {
+  e.preventDefault(); if (!mesh) return;
+  const o = optsFromForm(), sg = val('calG', 0), sm = parseTime($('calT').value);
+  if (!sg && !sm) return note('Enter the grams and/or total time your slicer shows for this model.');
+  const raw = grams(mesh, o).rawGrams, rawT = printTime(mesh, o, 1, true);
+  const next = { ...calib(), ...(sg ? { g: sg / raw } : {}), ...(sm ? { t: sm / 60 / rawT } : {}), from: $('mname').value || meshName, at: today() };
+  await saveSettings({ bizCalib: next }); note(`Tuned to your slicer: grams ×${(next.g || 1).toFixed(2)}, time ×${(next.t || 1).toFixed(2)}. Every model uses this now.`);
+  $('calG').value = ''; $('calT').value = ''; refreshEstimate();
+});
+function parseTime(t) {   // "53m20s", "1h 6m", "53:20", "0.9" (hours) -> minutes
+  t = String(t || '').trim().toLowerCase(); if (!t) return 0;
+  const h = /(\d+(?:\.\d+)?)\s*h/.exec(t), m = /(\d+(?:\.\d+)?)\s*m(?!s)/.exec(t), s = /(\d+)\s*s/.exec(t), c = /^(\d+):(\d{1,2})(?::(\d{1,2}))?$/.exec(t);
+  if (c) return c[3] ? +c[1] * 60 + +c[2] + +c[3] / 60 : +c[1] + +c[2] / 60;
+  if (h || m || s) return (h ? +h[1] * 60 : 0) + (m ? +m[1] : 0) + (s ? +s[1] / 60 : 0);
+  return Number(t) ? Number(t) * 60 : 0;
 }
 $('saveModel').onclick = async () => {
   if (!mesh) return;
