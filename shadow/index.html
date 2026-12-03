@@ -158,6 +158,10 @@
   .switch.on { background: var(--red); border-color: var(--red); } .switch.on i { left: 23px; background: var(--ink); }
   .al-status { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 0 4px; }
   .muted { color: var(--muted); }
+  button.mini { padding: 3px 8px; font-size: .65rem; clip-path: none; background: rgba(0,0,0,.35); color: var(--ink); border-color: rgba(0,0,0,.4); }
+  .keybox { font: .8rem var(--mono); word-break: break-all; background: rgba(0,0,0,.4); border: 1px solid var(--border); padding: 8px; margin: 8px 0; user-select: all; }
+  .steps { margin: 6px 0 0 18px; padding: 0; font-size: .9rem; } .steps li { margin: 4px 0; }
+  button.brief { background: transparent; border-color: var(--red); color: var(--red); }
   .note { text-align: center; font: .7rem var(--mono); color: var(--muted); margin-top: 16px; }
 </style>
 <script>/* apply saved colors before first paint */try{const v=JSON.parse(localStorage.getItem('shadow-theme-vars')||'null');if(v)for(const k in v)document.documentElement.style.setProperty(k,v[k]);}catch(e){}</script>
@@ -181,6 +185,7 @@
     <div class="say" id="say">Tap <b>Talk to Shadow</b> and just talk, or type below. Say "that's all" when you're done.</div>
     <div class="controls">
       <button class="talk" id="talk">◉ Talk to Shadow</button>
+      <button class="brief" id="briefBtn" hidden>▶ Morning briefing</button>
     </div>
     <form class="typebar" id="typebar"><input id="typed" placeholder="Type to Shadow…" autocomplete="off" enterkeyhint="send"><button type="submit">Send</button></form>
     <div class="vstat" id="vstat"></div>
@@ -205,6 +210,11 @@
     </div>
 
     <div class="card wide">
+      <h2>Briefings <span><button class="mini" id="digNow">Dig now</button></span></h2>
+      <div id="briefings"><div class="t">He researches every other morning. Tap "Dig now" to make him do it now.</div></div>
+    </div>
+
+    <div class="card wide">
       <h2>Reminders <span>say "remind me to…"</span></h2>
       <div id="reminders"><div class="t">None yet. Try: "remind me to do 100 push-ups every morning".</div></div>
     </div>
@@ -226,6 +236,15 @@
         <div class="app"><b>Hearing</b><span class="v">—</span><div class="s"></div></div>
         <div class="app"><b>Voice</b><span class="v">—</span><div class="s"></div></div>
         <div class="app"><b>Memory</b><span class="v">—</span><div class="s"></div></div>
+      </div>
+    </div>
+  </div>
+  <div class="grid" style="margin-top:10px">
+    <div class="card wide">
+      <h2>Hey Siri, Shadow</h2>
+      <div id="siriBox">
+        <div class="t">Talk to Shadow from anywhere (even the lock screen) with a Siri Shortcut. First, make your private key:</div>
+        <button class="primary" id="makeKey" style="margin-top:8px">Make Siri key</button>
       </div>
     </div>
   </div>
@@ -284,7 +303,8 @@ const tint = mk(), tg = tint.getContext('2d');    // colour copies for the red/c
 const buf = mk(), bg = buf.getContext('2d');      // composited frame, sliced from
 let mode = 'idle', energy = 0, glitch = 0, t0 = performance.now(), nextBurst = 0;
 const stateEl = document.getElementById('state');
-const setMode = (m) => { mode = m; stateEl.textContent = m; };
+let mood = 'bored';
+const setMode = (m) => { mode = m; stateEl.textContent = m === 'idle' ? `idle · ${mood}` : m; };
 const rnd = (a, b) => a + Math.random() * (b - a);
 
 // Irregular outline: a circle bent by a few slow waves (faster and stronger with energy)
@@ -416,7 +436,8 @@ function tinted(color) {
 let agit = 0; // 0 = calm liquid sphere, 1 = fully agitated
 function frame(t) {
   const s = (t - t0) / 1000;
-  const target = { idle: 0.04, listening: 0.55, thinking: 0.7, speaking: 0.6 + energy * 0.4 }[mode];
+  const target = { idle: { smug: 0.03, bored: 0.05, irritated: 0.14, restless: 0.24 }[mood] || 0.04, listening: 0.55, thinking: 0.7, speaking: 0.6 + energy * 0.4 }[mode];
+  if (mode === 'idle' && t > nextBurst && (mood === 'restless' || mood === 'irritated')) { glitch = Math.max(glitch, rnd(0.3, mood === 'restless' ? 0.9 : 0.55)); nextBurst = t + rnd(mood === 'restless' ? 1500 : 3500, mood === 'restless' ? 4000 : 9000); }
   agit += (target - agit) * (target > agit ? 0.08 : 0.03); // flares up fast, settles back slowly
   if (mode === 'thinking' && t > nextBurst) { glitch = Math.max(glitch, rnd(0.5, 0.9)); nextBurst = t + rnd(250, 700); }
   if (mode === 'listening') { energy = Math.max(energy, rnd(0.15, 0.5)); if (Math.random() < 0.06) glitch = Math.max(glitch, rnd(0.3, 0.7)); }
@@ -799,7 +820,7 @@ document.getElementById('typebar').addEventListener('submit', async (ev) => {
 
 // ── Dashboard: activity, approvals, apps at a glance, scorecard ──
 const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const TAGS = { GIGS: 'tb', GRUB: 'tg', CHROME: 'tg', NET: 'tn', FIX: 'tr', MEMORY: 'tn', REMIND: 'tr' };
+const TAGS = { GIGS: 'tb', GRUB: 'tg', CHROME: 'tg', NET: 'tn', FIX: 'tr', MEMORY: 'tn', REMIND: 'tr', BIZ: 'tn', REPORT: 'tr' };
 const when = (iso) => {
   const d = new Date(iso), now = new Date();
   const t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(' AM', 'a').replace(' PM', 'p');
@@ -817,6 +838,10 @@ async function loadFeed() {
     const r = await fetch(`${SHADOW_API.replace(/\/$/, '')}/shadow/feed`, { headers: { Authorization: `Bearer ${token}` } });
     if (!r.ok) throw new Error(`feed ${r.status}`);
     const f = await r.json(), snap = f.snapshot;
+    if (snap.mood) { mood = snap.mood; if (mode === 'idle') setMode('idle'); }
+    document.getElementById('briefings').innerHTML = (f.briefings || []).length
+      ? f.briefings.map((b) => `<div class="row"><span class="t">${when(b.at)}</span><span><span class="tag ${b.tag === 'REPORT' ? 'tr' : 'tn'}">${b.tag === 'REPORT' ? 'ROAST' : 'INTEL'}</span>${esc(b.text)}</span></div>`).join('')
+      : '<div class="t">He researches every other morning. Tap "Dig now" to make him do it now.</div>';
     document.getElementById('activity').innerHTML = f.activity.length
       ? f.activity.map((a) => `<div class="row"><span class="t">${when(a.at)}</span><span><span class="tag ${TAGS[a.tag] || 'tg'}">${esc(a.tag)}</span>${esc(a.text)}</span></div>`).join('')
       : '<div class="t">Nothing yet. Ask Shadow to do something.</div>';
@@ -950,10 +975,12 @@ document.getElementById('resetColors').onclick = () => applyTheme(DEFAULT_THEME)
 (async () => { try { const st = await getSettings(); if (st.shadowTheme && !sameTheme(st.shadowTheme, theme)) applyTheme(st.shadowTheme, false); } catch { /* signed out */ } })();
 
 // ── Notifications: Shadow's own, separate from the planner's ──
-const DEFAULT_NOTIFY = { approvals: { on: true }, checkIn: { on: true, time: '10:00' }, quiet: { on: true, from: '23:00', to: '07:00' } };
+const DEFAULT_NOTIFY = { approvals: { on: true }, checkIn: { on: true, time: '10:00' }, weekly: { on: true }, research: { on: true }, quiet: { on: true, from: '23:00', to: '07:00' } };
 const NOTIFY_ROWS = [
   ['approvals', 'New approvals', 'When Shadow suggests a fix or feature that needs your OK'],
   ['checkIn', 'Daily check-in', 'A short rundown in his voice: gigs, water, bots', 'time'],
+  ['weekly', 'Weekly roast', 'Sunday 6 PM: your week, reviewed with attitude'],
+  ['research', 'Research briefings', 'Every other morning: what he dug up for your business, apps and goals'],
   ['quiet', 'Quiet hours', 'Nothing from Shadow during these hours', 'range'],
 ];
 let nprefs = null;
@@ -1136,6 +1163,57 @@ async function pokeSay(level) {
   } catch { /* stay quiet */ }
   finally { setTimeout(() => { pokeBusy = false; }, 250); }
 }
+
+// ── Morning briefing: the first time you open him each morning ──
+const brief = document.getElementById('briefBtn');
+const todayKey = () => new Date().toLocaleDateString('en-CA');
+function offerBriefing() {
+  const h = new Date().getHours(); let last = null; try { last = localStorage.getItem('shadow-brief'); } catch { /* none */ }
+  brief.hidden = !(h >= 4 && h < 14 && last !== todayKey());
+}
+brief.onclick = async () => {
+  brief.hidden = true; try { localStorage.setItem('shadow-brief', todayKey()); } catch { /* fine */ }
+  unlockAudio(); setMode('thinking'); say.innerHTML = '<span style="color:var(--muted)">pulling your morning together…</span>';
+  try { speak(await ask('Morning briefing.', true), false); } catch (e) { voiceNote(`Brain offline: ${e.message}`); setMode('idle'); }
+};
+offerBriefing();
+
+// ── Research now ──
+document.getElementById('digNow').onclick = async (ev) => {
+  const b = ev.currentTarget; b.disabled = true; b.textContent = 'Digging…';
+  try {
+    const token = await plannerToken(); if (!token) throw new Error('sign in first');
+    const r = await fetch(`${SHADOW_API.replace(/\/$/, '')}/shadow/research`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+    const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || `server ${r.status}`);
+    voiceNote(`Research done: ${j.briefings} briefing${j.briefings === 1 ? '' : 's'}, ${j.ideas} idea${j.ideas === 1 ? '' : 's'} in Approvals.`);
+    loadFeed();
+  } catch (e) { voiceNote(`Research: ${e.message}`); }
+  finally { b.disabled = false; b.textContent = 'Dig now'; }
+};
+
+// ── Siri key ──
+document.getElementById('makeKey').onclick = async () => {
+  if (!confirmKey()) return;
+  try {
+    const token = await plannerToken(); if (!token) throw new Error('sign in first');
+    const r = await fetch(`${SHADOW_API.replace(/\/$/, '')}/shadow/key`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+    const j = await r.json(); if (!r.ok) throw new Error(j.error || `server ${r.status}`);
+    const url = `${SHADOW_API.replace(/\/$/, '')}/shadow/siri`;
+    document.getElementById('siriBox').innerHTML = `<div class="t">Your key (shown once, keep it private). Copy it now:</div>
+      <div class="keybox" id="theKey">${esc(j.key)}</div><button id="copyKey">Copy key</button>
+      <ol class="steps">
+        <li>Open <b>Shortcuts</b> → <b>+</b> → name it <b>Shadow</b>.</li>
+        <li>Add <b>Dictate Text</b>.</li>
+        <li>Add <b>Get Contents of URL</b>: URL <span class="keybox" style="display:block">${esc(url)}</span> Method <b>POST</b>, Headers: <b>X-Shadow-Key</b> = your key, Request Body <b>JSON</b>: <b>text</b> = <i>Dictated Text</i>.</li>
+        <li>Add <b>Speak Text</b> (Contents of URL). Tip: pick a deep voice.</li>
+        <li>Say <b>"Hey Siri, Shadow"</b>.</li>
+      </ol>
+      <div class="t">Making a new key turns the old one off.</div>`;
+    document.getElementById('copyKey').onclick = () => navigator.clipboard?.writeText(j.key).then(() => voiceNote('Key copied.')).catch(() => voiceNote('Long-press the key to copy it.'));
+  } catch (e) { voiceNote(`Siri key: ${e.message}`); }
+};
+let keyWarned = false;
+function confirmKey() { if (keyWarned) return true; keyWarned = true; voiceNote('Tap again to make a key. Any old Siri key stops working.'); return false; }
 // ── Self-updating: when a new version of Shadow is published, the app reloads itself the next time you open it ──
 (() => {
   const hash = (t) => { let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return h; };
