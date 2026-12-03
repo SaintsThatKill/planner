@@ -24,7 +24,7 @@
   .sys { font: .72rem var(--mono); color: var(--cyan); letter-spacing: .12em; }
   .badge { font: .65rem var(--mono); color: var(--yellow); border: 1px solid rgba(244,230,0,.5); padding: 1px 6px; letter-spacing: .1em; }
   .stage { position: relative; max-width: 980px; margin: 6px auto 0; display: grid; place-items: center; }
-  canvas { width: min(78vw, 360px); height: min(78vw, 360px); display: block; }
+  canvas { width: min(100%, 520px); height: auto; aspect-ratio: 4 / 3; display: block; }
   .state { font: .8rem var(--mono); letter-spacing: .25em; color: var(--cyan); text-transform: uppercase; height: 1.2em; }
   .say { max-width: 560px; min-height: 2.8em; text-align: center; margin: 6px auto 10px; color: var(--text); font-size: 1.02rem; }
   .say b { color: var(--cyan); font-weight: 600; }
@@ -64,7 +64,7 @@
   </div>
 
   <div class="stage">
-    <canvas id="orb" width="720" height="720" aria-label="Shadow's orb"></canvas>
+    <canvas id="orb" width="960" height="720" aria-label="Shadow's orb"></canvas>
     <div class="state" id="state">idle</div>
     <div class="say" id="say">Good evening. Tap <b>Speak</b> to hear me.</div>
     <div class="controls">
@@ -126,81 +126,119 @@
 const clock = document.getElementById('clock');
 setInterval(() => { clock.textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }); }, 1000);
 
-// ── The orb: idle pulse, listening ripple, glitch bursts while speaking ──
+// ── The orb: a dark grey shape that never holds still, glitching when it listens, thinks and speaks ──
 const cv = document.getElementById('orb'), g = cv.getContext('2d');
-const W = cv.width, C = W / 2, R = W * 0.26;
-let mode = 'idle', energy = 0, glitch = 0, t0 = performance.now();
+const W = cv.width, H = cv.height, CX = W / 2, CY = H / 2, R = H * 0.27;
+const mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return c; };
+const src = mk(), sg = src.getContext('2d');      // the plain grey shape
+const tint = mk(), tg = tint.getContext('2d');    // colour copies for the red/cyan split
+const buf = mk(), bg = buf.getContext('2d');      // composited frame, sliced from
+let mode = 'idle', energy = 0, glitch = 0, t0 = performance.now(), nextBurst = 0;
 const stateEl = document.getElementById('state');
 const setMode = (m) => { mode = m; stateEl.textContent = m; };
+const rnd = (a, b) => a + Math.random() * (b - a);
 
-function drawOrb(t) {
-  const s = (t - t0) / 1000;
-  g.clearRect(0, 0, W, W);
-  energy *= 0.92; glitch *= 0.86;
-  const base = mode === 'speaking' ? 0.55 : mode === 'listening' ? 0.4 : mode === 'thinking' ? 0.3 : 0.15;
-  const pulse = base + Math.sin(s * (mode === 'idle' ? 1.2 : 3.2)) * 0.06 + energy * 0.5;
-  const r = R * (1 + pulse * 0.18);
-
-  // outer halo
-  const halo = g.createRadialGradient(C, C, r * 0.6, C, C, r * 2);
-  halo.addColorStop(0, `rgba(255,58,70,${0.18 + pulse * 0.25})`);
-  halo.addColorStop(0.5, `rgba(177,75,255,${0.08 + pulse * 0.12})`);
-  halo.addColorStop(1, 'rgba(0,0,0,0)');
-  g.fillStyle = halo; g.beginPath(); g.arc(C, C, r * 2, 0, Math.PI * 2); g.fill();
-
-  // rotating rings
-  g.lineWidth = 3;
-  for (let i = 0; i < 3; i++) {
-    g.strokeStyle = i === 1 ? `rgba(94,242,255,${0.35 + energy * 0.5})` : `rgba(255,58,70,${0.45 + energy * 0.4})`;
-    g.setLineDash([18 + i * 10, 14 + i * 6]);
-    g.lineDashOffset = -s * (40 + i * 25) * (i % 2 ? -1 : 1);
-    g.beginPath(); g.arc(C, C, r * (1.25 + i * 0.16), 0, Math.PI * 2); g.stroke();
-  }
-  g.setLineDash([]);
-
-  // core with RGB split when glitching
-  const split = glitch * 26;
-  const core = (dx, color) => {
-    const grd = g.createRadialGradient(C + dx - r * 0.3, C - r * 0.3, r * 0.1, C + dx, C, r);
-    grd.addColorStop(0, color[0]); grd.addColorStop(0.55, color[1]); grd.addColorStop(1, color[2]);
-    g.fillStyle = grd; g.beginPath(); g.arc(C + dx, C, r, 0, Math.PI * 2); g.fill();
-  };
-  g.globalCompositeOperation = 'lighter';
-  if (split > 0.5) {
-    core(-split, ['rgba(94,242,255,.55)', 'rgba(0,120,160,.25)', 'rgba(0,0,0,0)']);
-    core(split, ['rgba(255,58,70,.6)', 'rgba(140,0,40,.3)', 'rgba(0,0,0,0)']);
-  }
-  core(0, ['rgba(255,200,210,.95)', 'rgba(255,58,70,.75)', 'rgba(60,0,30,.9)']);
-  g.globalCompositeOperation = 'source-over';
-
-  // inner waveform while speaking / listening
-  if (mode !== 'idle') {
-    g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 3; g.beginPath();
-    for (let x = -r * 0.7; x <= r * 0.7; x += 6) {
-      const a = (mode === 'thinking' ? 0.15 : 0.35 + energy) * r * 0.25;
-      const y = Math.sin(x * 0.045 + s * 9) * a * Math.cos(x / (r * 0.7) * Math.PI / 2) * (0.6 + Math.random() * 0.4 * energy);
-      x === -r * 0.7 ? g.moveTo(C + x, C + y) : g.lineTo(C + x, C + y);
-    }
-    g.stroke();
-  }
-
-  // glitch slices: copy horizontal bands sideways
-  if (glitch > 0.08) {
-    const bands = 3 + Math.floor(glitch * 6);
-    for (let i = 0; i < bands; i++) {
-      const y = C - r * 1.4 + Math.random() * r * 2.8, h = 4 + Math.random() * 22 * glitch;
-      const dx = (Math.random() - 0.5) * 70 * glitch;
-      try { g.drawImage(cv, 0, y, W, h, dx, y, W, h); } catch { /* ignore */ }
-    }
-    if (Math.random() < glitch * 0.5) { g.fillStyle = `rgba(94,242,255,${0.25 * glitch})`; g.fillRect(0, C - r + Math.random() * r * 2, W, 2); }
-  }
-
-  // scanline over the orb
-  g.fillStyle = 'rgba(255,255,255,0.05)';
-  g.fillRect(C - r * 1.6, C - r * 1.6 + ((s * 120) % (r * 3.2)), r * 3.2, 3);
-  requestAnimationFrame(drawOrb);
+// Irregular outline: a circle bent by a few slow waves (faster and stronger with energy)
+function radiusAt(th, s, amp) {
+  return R * (1
+    + amp * 0.07 * Math.sin(3 * th + s * 0.9)
+    + amp * 0.05 * Math.sin(5 * th - s * 1.3 + 1.7)
+    + amp * 0.035 * Math.sin(7 * th + s * 2.1 + 0.4)
+    + amp * 0.02 * Math.sin(11 * th - s * 2.9));
 }
-requestAnimationFrame(drawOrb);
+function drawShape(s, amp) {
+  sg.clearRect(0, 0, W, H);
+  sg.beginPath();
+  for (let i = 0; i <= 160; i++) {
+    const th = (i / 160) * Math.PI * 2, r = radiusAt(th, s, amp);
+    const x = CX + Math.cos(th) * r, y = CY + Math.sin(th) * r;
+    i ? sg.lineTo(x, y) : sg.moveTo(x, y);
+  }
+  sg.closePath();
+  const fill = sg.createRadialGradient(CX - R * 0.35, CY - R * 0.4, R * 0.05, CX, CY, R * 1.15);
+  fill.addColorStop(0, '#6d6d74'); fill.addColorStop(0.45, '#2b2b30'); fill.addColorStop(1, '#070708');
+  sg.fillStyle = fill; sg.fill();
+  sg.lineWidth = 3; sg.strokeStyle = 'rgba(190,190,200,.55)'; sg.stroke();
+  // faint inner bands, like a machined surface
+  sg.save(); sg.clip();
+  for (let k = 0; k < 6; k++) {
+    sg.strokeStyle = `rgba(255,255,255,${0.035 + k * 0.006})`; sg.lineWidth = 2;
+    sg.beginPath(); sg.ellipse(CX, CY + R * 0.15, R * (0.3 + k * 0.13), R * (0.1 + k * 0.05), 0, 0, Math.PI * 2); sg.stroke();
+  }
+  sg.restore();
+}
+function tinted(color) {
+  tg.globalCompositeOperation = 'source-over'; tg.clearRect(0, 0, W, H); tg.drawImage(src, 0, 0);
+  tg.globalCompositeOperation = 'source-in'; tg.fillStyle = color; tg.fillRect(0, 0, W, H);
+  return tint;
+}
+
+function frame(t) {
+  const s = (t - t0) / 1000;
+  // how glitchy each mode is
+  const base = { idle: 0.02, listening: 0.28, thinking: 0.12, speaking: 0.22 }[mode];
+  if (mode === 'thinking' && t > nextBurst) { glitch = Math.max(glitch, rnd(0.5, 0.9)); nextBurst = t + rnd(250, 700); }
+  if (mode === 'idle' && t > nextBurst) { glitch = Math.max(glitch, rnd(0.15, 0.35)); nextBurst = t + rnd(2500, 6000); }
+  if (mode === 'listening') { energy = Math.max(energy, rnd(0.2, 0.7)); if (Math.random() < 0.08) glitch = Math.max(glitch, rnd(0.4, 0.8)); }
+  energy *= 0.9; glitch *= 0.88;
+  const gl = Math.min(1, base + glitch);
+  const amp = 0.6 + energy * 1.2 + (mode === 'idle' ? 0 : 0.4);
+
+  drawShape(s * (mode === 'idle' ? 0.6 : 1.8), amp);
+
+  // compose: red/cyan copies pulled apart, grey shape on top
+  bg.clearRect(0, 0, W, H);
+  const split = gl * 34;
+  if (split > 1) {
+    bg.globalCompositeOperation = 'screen';
+    bg.globalAlpha = 0.9; bg.drawImage(tinted('#00e5ff'), -split, rnd(-2, 2) * gl);
+    bg.drawImage(tinted('#ff2a3a'), split, rnd(-2, 2) * gl);
+    bg.globalAlpha = 1; bg.globalCompositeOperation = 'source-over';
+  }
+  bg.drawImage(src, 0, 0);
+
+  g.clearRect(0, 0, W, H);
+  // soft grey glow behind
+  const halo = g.createRadialGradient(CX, CY, R * 0.8, CX, CY, R * 1.9);
+  halo.addColorStop(0, `rgba(160,160,175,${0.10 + energy * 0.12})`); halo.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = halo; g.fillRect(0, 0, W, H);
+  g.drawImage(buf, 0, 0);
+
+  if (gl > 0.05) {
+    // displaced slices: bands of the shape torn sideways
+    const bands = Math.floor(2 + gl * 16);
+    for (let i = 0; i < bands; i++) {
+      const y = rnd(CY - R * 1.3, CY + R * 1.3), h = rnd(3, 8 + 34 * gl), dx = rnd(-1, 1) * (20 + 140 * gl);
+      g.clearRect(0, y, W, h);
+      g.drawImage(buf, 0, y, W, h, dx, y, W, h);
+    }
+    // smears: a thin strip stretched far to one side, like the streaks in the reference
+    const smears = Math.floor(gl * 10);
+    for (let i = 0; i < smears; i++) {
+      const y = rnd(CY - R * 1.1, CY + R * 1.1), h = rnd(2, 10), x = rnd(CX - R * 0.8, CX + R * 0.8), len = rnd(60, 260) * gl, dir = Math.random() < 0.5 ? -1 : 1;
+      g.globalAlpha = 0.85;
+      g.drawImage(buf, x, y, 3, h, dir > 0 ? x : x - len, y, len, h);
+      g.globalAlpha = 1;
+    }
+    // loose pixel blocks near the edge
+    const blocks = Math.floor(gl * 18);
+    for (let i = 0; i < blocks; i++) {
+      const th = rnd(0, Math.PI * 2), r = radiusAt(th, s, amp) * rnd(0.9, 1.25);
+      g.fillStyle = ['#0b0b0d', '#3a3a40', '#00e5ff', '#ff2a3a', '#d8d8de'][Math.floor(rnd(0, 5))];
+      g.globalAlpha = rnd(0.5, 1);
+      g.fillRect(CX + Math.cos(th) * r + rnd(-30, 30) * gl, CY + Math.sin(th) * r, rnd(4, 26) * (0.5 + gl), rnd(2, 8));
+      g.globalAlpha = 1;
+    }
+    // thin horizontal lines across the whole field
+    const lines = Math.floor(gl * 26);
+    for (let i = 0; i < lines; i++) {
+      g.fillStyle = ['rgba(0,229,255,.35)', 'rgba(255,42,58,.3)', 'rgba(220,220,230,.18)'][i % 3];
+      g.fillRect(rnd(-W * 0.2, W * 0.6), rnd(0, H), rnd(W * 0.2, W), rnd(1, 2.5));
+    }
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
 
 // ── Free built-in voice, tuned deep and slow ──
 const say = document.getElementById('say');
@@ -236,13 +274,13 @@ function speak(text) {
   setMode('thinking');
   u.onstart = () => { setMode('speaking'); glitch = 1; };
   u.onboundary = (e) => {
-    energy = Math.min(1, energy + 0.6); glitch = Math.max(glitch, 0.35 + Math.random() * 0.65);
+    energy = Math.min(1, energy + 0.7); glitch = Math.max(glitch, 0.55 + Math.random() * 0.45);
     const i = text.slice(0, e.charIndex).split(' ').length;
     say.innerHTML = words.map((w, k) => (k < i ? `<b>${w}</b>` : w)).join(' ');
   };
   u.onend = () => { setMode('idle'); say.innerHTML = `<b>${text}</b>`; };
   // fallback pulses when the voice gives no word events
-  let k = 0; const fb = setInterval(() => { if (mode !== 'speaking') return clearInterval(fb); if (++k % 3 === 0) { energy = Math.min(1, energy + 0.4); glitch = Math.max(glitch, 0.3); } }, 120);
+  let k = 0; const fb = setInterval(() => { if (mode !== 'speaking') return clearInterval(fb); if (++k % 3 === 0) { energy = Math.min(1, energy + 0.5); glitch = Math.max(glitch, 0.5 + Math.random() * 0.4); } }, 120);
   speechSynthesis.speak(u);
 }
 document.getElementById('speak').onclick = () => { speak(LINES[line]); line = (line + 1) % LINES.length; };
@@ -255,7 +293,6 @@ const stopListen = () => {
   setTimeout(() => speak('In the real app, I would act on what you just said. This preview only shows how I look and sound.'), 700);
 };
 talk.addEventListener('pointerdown', startListen); talk.addEventListener('pointerup', stopListen); talk.addEventListener('pointerleave', stopListen);
-setInterval(() => { if (mode === 'listening') energy = Math.min(1, energy + 0.25 * Math.random()); }, 90);
 </script>
 </body>
 </html>
