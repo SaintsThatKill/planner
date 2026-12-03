@@ -171,6 +171,7 @@
   .streak { font: .75rem var(--mono); border: 1px solid var(--red-dim); padding: 4px 8px; color: var(--text); }
   .streak b { color: var(--cyan); }
   .note { text-align: center; font: .7rem var(--mono); color: var(--muted); margin-top: 16px; }
+  .btnlike { display: inline-block; border: 1px solid var(--border); padding: 9px 12px; cursor: pointer; font-size: .8rem; text-transform: none; letter-spacing: 0; background: rgba(var(--panel-rgb), .9); color: var(--text); }
 </style>
 <style>
   .wrap { max-width: 980px; margin: 0 auto; }
@@ -290,7 +291,11 @@
     <section id="tab-proofs" hidden>
       <div class="card"><h2>Send a proof</h2>
         <form id="proofForm" class="fg">
-          <label class="f" style="grid-column:1/-1">Artwork (pick one or the whole batch, 30+ is fine)<input type="file" id="pimg" multiple accept="image/*,.pdf,.ai,.eps,.svg,.psd,.tif,.tiff"><span class="t" id="pcount"></span></label>
+          <div class="f" style="grid-column:1/-1">Artwork (one piece or the whole batch, 30+ is fine)
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
+              <label class="btnlike">🖼 Photos (PNG, JPEG, HEIC)<input type="file" id="pimgPhotos" multiple accept="image/png,image/jpeg,image/heic,image/webp,.png,.jpg,.jpeg,.heic,.webp" hidden></label>
+              <label class="btnlike">📁 Files (PNG, JPEG, PDF, AI, PSD…)<input type="file" id="pimg" multiple accept=".png,.jpg,.jpeg,.heic,.webp,.gif,.svg,.pdf,.ai,.eps,.psd,.tif,.tiff,image/*,application/pdf" hidden></label>
+            </div><span class="t" id="pcount"></span></div>
           <label class="f">Title<input id="ptitle" placeholder="3.5g Mylar bag, front"></label>
           <label class="f">Client<input id="pclient" placeholder="brand"></label>
           <label class="f" style="grid-column:1/-1">Order<select id="porder"></select></label>
@@ -318,6 +323,6 @@
   requestAnimationFrame(tick); })();
 </script>
 <script src="zip.js?v=1"></script>
-<script src="app.js?v=7"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>

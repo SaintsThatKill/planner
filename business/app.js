@@ -427,10 +427,13 @@ async function shrink(file, max = 1280, q = 0.82) {
 const dataUrlBlob = async (u) => (await fetch(u)).blob();
 const proofLink = (p) => `${location.origin}${location.pathname.replace(/[^/]*$/, '')}proof.html?id=${p.id}&t=${p.token}`;
 // One link for the whole order: every artwork gets a thumbnail, a full-size view and its original file in storage.
-$('pimg').addEventListener('change', () => { const n = $('pimg').files.length; $('pcount').textContent = n ? `${n} file${n === 1 ? '' : 's'} picked` : ''; });
+// Artwork can come from Photos and Files in one go: both pickers add to the same list
+let picked = [];
+const showPicked = () => { $('pcount').textContent = picked.length ? `${picked.length} file${picked.length === 1 ? '' : 's'} picked: ${picked.slice(0, 4).map((f) => f.name).join(', ')}${picked.length > 4 ? '…' : ''}` : ''; };
+['pimg', 'pimgPhotos'].forEach((id) => $(id).addEventListener('change', (e) => { picked.push(...e.target.files); e.target.value = ''; showPicked(); }));
 $('proofForm').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const files = [...$('pimg').files]; if (!files.length) return note('Add the artwork (one file or a whole batch).');
+  const files = [...picked]; if (!files.length) return note('Add the artwork (one file or a whole batch).');
   const btn = $('proofForm').querySelector('button.primary'); btn.disabled = true;
   try {
     const token = Array.from(crypto.getRandomValues(new Uint8Array(18)), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -450,7 +453,7 @@ $('proofForm').addEventListener('submit', async (e) => {
     const row = await addItem('proofs', data);
     if (data.orderId) await patchItem(data.orderId, { status: 'Proof sent' }).catch(() => {});
     const link = proofLink({ id: row.id, token });
-    $('proofForm').reset(); $('pcount').textContent = '';
+    $('proofForm').reset(); picked = []; showPicked();
     if (navigator.share) navigator.share({ title: data.title, text: `Your proof from Saints Print Studio: ${data.title}`, url: link }).catch(() => {});
     else (navigator.clipboard?.writeText(link) || Promise.reject()).then(() => note('Link copied. Send it to your client.')).catch(() => note(link));
     loadProofs();

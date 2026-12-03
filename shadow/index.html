@@ -579,7 +579,7 @@ const pickOne = (xs) => xs[Math.floor(Math.random() * xs.length)];
 let convo = false, rec = null, silenceTimer = null;
 function speakLocal(text, thenListen = true) {
   if (!('speechSynthesis' in window)) { say.textContent = text; if (thenListen) listen(); return; }
-  speechSynthesis.cancel();
+  speechSynthesis.cancel(); speakerMode();
   const u = new SpeechSynthesisUtterance(text);
   const v = chosenVoice(); if (v) u.voice = v;
   u.pitch = 1.0; u.rate = 0.98; u.volume = 1; // no pitch shifting: it makes iPhone voices warble and stutter
@@ -661,6 +661,9 @@ async function speak(text, thenListen = true) {
     if (me !== speakSeq) return;
     env = await loudness(bytes.slice(0));
     if (me !== speakSeq) return;
+    // iPhone: while the mic is open it plays sound through the quiet ear speaker (or not at all), so every reply
+    // after the first went silent. Close the mic and switch to speaker playback; listening reopens it.
+    speakerMode();
     if (player.src && player.src.startsWith('blob:')) URL.revokeObjectURL(player.src);
     player.src = URL.createObjectURL(new Blob([bytes], { type: 'audio/mpeg' }));
     const done = () => { if (me !== speakSeq || !playing) return; playing = null; if (convo && thenListen) setTimeout(listen, 250); else setMode('idle'); };
@@ -737,10 +740,17 @@ async function handleHeard(heard) {
 let micStream = null, micCtx = null, recorder = null, micLoop = null;
 let micAsk = null, micRetried = false;
 function getMic() { // first called straight from the Talk tap: iPhone only hands over the mic inside a tap
+  micMode();
   if (micStream && micStream.getTracks().some((t) => t.readyState === 'live')) return Promise.resolve(micStream);
   if (!micAsk) micAsk = navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }).catch(() => navigator.mediaDevices.getUserMedia({ audio: true })).then((s) => { micStream = s; return s; }).finally(() => { micAsk = null; });
   return micAsk;
 }
+let keepMic = false;   // set if this phone refuses to reopen the mic without a tap
+function speakerMode() {
+  if (micStream && !keepMic) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* older iOS */ }
+}
+function micMode() { try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch { /* older iOS */ } }
 function releaseMic() {
   clearInterval(micLoop); micLoop = null;
   try { recorder && recorder.state !== 'inactive' && recorder.stop(); } catch { /* ok */ }
@@ -768,6 +778,7 @@ async function listen(opts = {}) {
   }
   if (!convo && !manual) return;
   if (!stream) { const e = micErr;
+    if (e && e.name === 'NotAllowedError') keepMic = true;
     if (e && e.name === 'NotAllowedError' && !micRetried) { micRetried = true; voiceNote('Tap Talk to Shadow once more to switch the mic on.'); endConvo(); return; }
     voiceNote(`Mic problem: ${e && e.name}. Using iPhone listening instead.`); if (!manual) listenPhone(); return;
   }
