@@ -285,15 +285,16 @@ function speak(text, thenListen = true) {
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
   const v = chosenVoice(); if (v) u.voice = v;
-  u.pitch = 0.85; u.rate = 1.0; u.volume = 1; // light touch: heavy pitch shifts sound robotic
+  u.pitch = 1.0; u.rate = 0.98; u.volume = 1; // no pitch shifting: it makes iPhone voices warble and stutter
   const words = text.split(' ');
-  u.onstart = () => { setMode('speaking'); glitch = 1; };
+  let lastWord = 0, shown = -1, wordRaf = 0;
+  const paint = () => { if (shown !== lastWord) { shown = lastWord; say.innerHTML = words.map((w, k) => (k < lastWord ? `<b>${w}</b>` : w)).join(' '); } wordRaf = requestAnimationFrame(paint); };
+  u.onstart = () => { setMode('speaking'); glitch = 1; wordRaf = requestAnimationFrame(paint); };
   u.onboundary = (e) => {
     energy = Math.min(1, energy + 0.7); glitch = Math.max(glitch, 0.55 + Math.random() * 0.45);
-    const i = text.slice(0, e.charIndex).split(' ').length;
-    say.innerHTML = words.map((w, k) => (k < i ? `<b>${w}</b>` : w)).join(' ');
+    lastWord = text.slice(0, e.charIndex).split(' ').length;
   };
-  u.onend = () => { say.innerHTML = `<b>${text}</b>`; if (convo && thenListen) setTimeout(listen, 250); else setMode('idle'); };
+  u.onend = () => { cancelAnimationFrame(wordRaf); say.innerHTML = `<b>${text}</b>`; if (convo && thenListen) setTimeout(listen, 250); else setMode('idle'); };
   let k = 0; const fb = setInterval(() => { if (mode !== 'speaking') return clearInterval(fb); if (++k % 3 === 0) { energy = Math.min(1, energy + 0.5); glitch = Math.max(glitch, 0.5 + Math.random() * 0.4); } }, 120);
   speechSynthesis.speak(u);
 }
