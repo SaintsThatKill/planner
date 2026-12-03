@@ -95,6 +95,10 @@
   .state { font: .8rem var(--mono); letter-spacing: .25em; color: var(--cyan); text-transform: uppercase; height: 1.2em; }
   .say { max-width: 560px; height: 5.4em; overflow: hidden; text-align: center; margin: 6px auto 10px; color: var(--text); font-size: 1.02rem; line-height: 1.35; }
   .say b { color: var(--cyan); font-weight: inherit; }
+  .heardrow { display: flex; flex-direction: column; align-items: center; gap: 4px; margin: 2px auto 6px; max-width: 560px; }
+  .odr { background: transparent; border: 1px solid var(--line, #333); color: var(--muted); border-radius: 999px; padding: 4px 12px; font: inherit; font-size: .78rem; }
+  .odr.on { color: var(--cyan); border-color: var(--cyan); }
+  .heard { color: var(--muted); font-size: .78rem; min-height: 1.1em; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 92vw; }
   .controls { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
   button { font: 700 .85rem var(--body); letter-spacing: .14em; text-transform: uppercase; color: var(--text);
     background: var(--surface-2); border: 1px solid var(--red-dim); padding: 10px 16px; cursor: pointer; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%); }
@@ -121,6 +125,9 @@
   .appr { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 0; }
   .appr button { padding: 6px 10px; font-size: .7rem; }
   .appr .yes { background: var(--yellow); color: var(--on-hi); border-color: var(--yellow); }
+  .appr .prev { padding: 6px 10px; font-size: .7rem; text-decoration: none; border: 1px solid var(--line, #333); border-radius: 8px; color: var(--text); }
+  .appr .st { color: var(--cyan); }
+  .tag.tu { margin-right: 6px; }
   .bar { height: 6px; background: rgba(255,255,255,.07); margin: 6px 0 4px; }
   .bar i { display: block; height: 100%; width: 31%; background: var(--cyan); box-shadow: 0 0 10px var(--cyan); }
   .vlogin { display: grid; gap: 8px; max-width: 320px; margin: 12px auto 0; font: .72rem var(--mono); color: var(--muted); text-align: center; }
@@ -203,6 +210,7 @@
       <button class="talk" id="talk">◉ Talk to Shadow</button>
       <button class="brief" id="briefBtn" hidden>▶ Morning briefing</button>
     </div>
+    <div class="heardrow"><button class="odr" id="outdoorBtn" aria-pressed="false">🌬 Outdoor mode: off</button><span class="heard" id="heardLine"></span></div>
     <form class="typebar" id="typebar"><label class="cam" title="Show him a photo">📷<input type="file" id="photo" accept="image/*" hidden></label><input id="typed" placeholder="Type to Shadow…" autocomplete="off" enterkeyhint="send"><button type="submit">Send</button></form>
     <div class="vstat" id="vstat"></div>
     <form class="vlogin" id="vlogin" hidden>
@@ -742,6 +750,13 @@ function releaseMic() {
 // Tuned for talking from across the room: the noise floor keeps adapting (and ignores his own voice's echo),
 // the trigger is low, and anything recorded gets transcribed even if the level meter missed it.
 let emptyTries = 0, ptt = null;
+// Outdoor mode: wind and traffic push the level meter around, so it waits longer for you to finish,
+// needs a clearer voice to trigger, and nudges you toward hold-to-talk (which skips the guessing).
+let outdoor = localStorage.getItem('shadow-outdoor') === '1';
+function showOutdoor() { const b = document.getElementById('outdoorBtn'); if (!b) return; b.classList.toggle('on', outdoor); b.setAttribute('aria-pressed', String(outdoor)); b.textContent = `🌬 Outdoor mode: ${outdoor ? 'on · hold Talk to speak' : 'off'}`; }
+document.getElementById('outdoorBtn').onclick = () => { outdoor = !outdoor; localStorage.setItem('shadow-outdoor', outdoor ? '1' : '0'); showOutdoor(); };
+showOutdoor();
+const heardLine = (t) => { const n = document.getElementById('heardLine'); if (n) n.textContent = t ? `heard: “${t}”` : 'heard: nothing'; };
 async function listen(opts = {}) {
   const manual = Boolean(opts.manual);
   if (!convo && !manual) return;
@@ -759,17 +774,24 @@ async function listen(opts = {}) {
   setMode('listening'); say.innerHTML = `<span style="color:var(--muted)">${manual ? 'recording… let go when you\'re done' : 'listening…'}</span>`;
   try { if (!micCtx) micCtx = new (window.AudioContext || window.webkitAudioContext)(); if (micCtx.state !== 'running') await micCtx.resume(); } catch { /* level meter optional */ }
   let an = null, src = null, buf = null;
-  try { src = micCtx.createMediaStreamSource(stream); an = micCtx.createAnalyser(); an.fftSize = 1024; src.connect(an); buf = new Float32Array(an.fftSize); } catch { an = null; }
+  let hp = null, lp = null;
+  try {   // the meter only listens to the voice band (250–3800 Hz), so wind rumble and hiss don't count as talking
+    src = micCtx.createMediaStreamSource(stream); an = micCtx.createAnalyser(); an.fftSize = 1024;
+    hp = micCtx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 250;
+    lp = micCtx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3800;
+    src.connect(hp); hp.connect(lp); lp.connect(an); buf = new Float32Array(an.fftSize);
+  } catch { an = null; }
   const chunks = [];
   recorder = new MediaRecorder(stream);
   recorder.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+  let tipShown = false;
   const t0 = Date.now(); let noise = null, above = 0, spoke = false, lastLoud = 0, stopped = false, peak = 0, loudSince = 0;
   const lvl = document.getElementById('lvl'); lvl.hidden = false;
   const stop = () => { if (stopped) return; stopped = true; clearInterval(micLoop); micLoop = null; lvl.hidden = true; try { recorder.stop(); } catch { finish(); } };
   if (manual) ptt = { stop };
   recorder.onstop = () => finish();
   async function finish() {
-    try { src && src.disconnect(); } catch { /* ok */ }
+    try { src && src.disconnect(); hp && hp.disconnect(); lp && lp.disconnect(); } catch { /* ok */ }
     ptt = null;
     if (!convo && !manual) return;
     const ms = Date.now() - t0;
@@ -780,6 +802,7 @@ async function listen(opts = {}) {
       const r = await fetch(`${SHADOW_API.replace(/\/$/, '')}/shadow/stt`, { method: 'POST', headers: { 'Content-Type': blob.type, Authorization: `Bearer ${token}` }, body: blob });
       if (!r.ok) { let m = ''; try { m = (await r.json()).error || ''; } catch { /* none */ } throw new Error(`${r.status} ${m}`); }
       const text = String((await r.json()).text || '').replace(/\([^)]*\)/g, '').trim();   // drop "(background noise)" tags
+      heardLine(text);
       voiceNote(spoke ? 'Hearing: ElevenLabs' : 'Hearing: ElevenLabs (you were quiet, try a bit louder)');
       if (!text && !manual && emptyTries < 2) { emptyTries++; setMode('idle'); setTimeout(listen, 200); return; }  // heard nothing: keep listening
       emptyTries = 0;
@@ -799,7 +822,7 @@ async function listen(opts = {}) {
       let sum = 0; for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
       const rms = Math.sqrt(sum / buf.length);
       if (noise === null) noise = rms;
-      const thr = Math.max(0.0035, noise * 2.0 + 0.0015);           // low trigger: hears you from across the room
+      const thr = Math.max(0.0035, noise * (outdoor ? 2.6 : 2.0) + 0.0015);   // low trigger indoors: hears you from across the room
       if (rms < thr) noise = noise * 0.96 + rms * 0.04;             // keep learning the room while you're quiet
       else if (!spoke) noise = Math.min(noise, noise * 0.995 + rms * 0.005);
       above = rms > thr ? above + 1 : 0;
@@ -813,7 +836,8 @@ async function listen(opts = {}) {
       if (rms > thr) energy = Math.min(1, energy + rms * 8);
       if (manual) { if (el > 60000) stop(); return; }
       if (el < 450) return;                                         // let his own echo die down first
-      if (spoke && now - lastLoud > 1500) return stop();            // you paused: that's the end of what you said
+      if (spoke && now - lastLoud > (outdoor ? 2600 : 2100)) return stop();   // a real pause, not a breath mid-sentence
+      if (!outdoor && noise > 0.02 && el > 3000 && !tipShown) { tipShown = true; voiceNote('Loud around you. Turn on Outdoor mode or hold Talk while you speak.'); }
       if (!spoke && el > 9000) return stop();                       // quiet for 9s: send it anyway, maybe the meter missed you
     } else if (!manual && el > 6000) { spoke = true; return stop(); }
     if (el > 25000) stop();                                         // never more than 25s
@@ -838,6 +862,7 @@ function listenPhone() { // fallback: iPhone's own speech recognition
     if (done || !convo) return; done = true;
     clearTimeout(maxTimer); clearTimeout(idleTimer); clearTimeout(pauseTimer);
     try { rec.abort(); } catch { /* ok */ }
+    heardLine((finalText + ' ' + interimText).trim());
     handleHeard((finalText + ' ' + interimText).trim());
   }
   rec.onresult = (e) => {
@@ -933,9 +958,17 @@ async function loadFeed() {
     document.getElementById('activity').innerHTML = f.activity.length
       ? f.activity.map((a) => `<div class="row"><span class="t">${when(a.at)}</span><span><span class="tag ${TAGS[a.tag] || 'tg'}">${esc(a.tag)}</span>${esc(a.text)}</span></div>`).join('')
       : '<div class="t">Nothing yet. Ask Shadow to do something.</div>';
-    document.getElementById('apprN').textContent = `${f.approvals.length} waiting`;
+    // Approvals double as the upgrade pipeline: approve → Claude builds → preview → Ship → live (Undo for a week)
+    const STEP = { waiting: 'needs your OK', approved: 'queued for Claude', building: 'Claude is building it', ready: 'ready to preview', ship: 'going live on the next run', done: 'live', rollback: 'undoing on the next run', failed: "couldn't build it" };
+    const btn = (a, d, label, cls = 'no') => `<button class="${cls}" data-id="${a.id}" data-d="${d}">${label}</button>`;
+    const acts = (a) => a.status === 'waiting' ? btn(a, 'approve', 'Approve', 'yes') + btn(a, 'decline', 'No')
+      : a.status === 'ready' ? (a.preview_url ? `<a class="no prev" href="${esc(a.preview_url)}" target="_blank" rel="noopener">Preview</a>` : '') + btn(a, 'ship', 'Ship it', 'yes') + btn(a, 'decline', 'Scrap')
+      : a.status === 'done' ? btn(a, 'undo', 'Undo')
+      : a.status === 'failed' ? btn(a, 'retry', 'Retry', 'yes') + btn(a, 'decline', 'Drop') : '';
+    const needsYou = f.approvals.filter((a) => a.status === 'waiting' || a.status === 'ready').length;
+    document.getElementById('apprN').textContent = `${needsYou} need you`;
     document.getElementById('approvals').innerHTML = f.approvals.length
-      ? f.approvals.map((a) => `<div class="appr"><span>${esc(a.title)}${a.detail ? `<div class="d">${esc(a.detail)}</div>` : ''}</span><span style="display:flex;gap:6px"><button class="yes" data-id="${a.id}" data-d="approve">Approve</button><button class="no" data-id="${a.id}" data-d="decline">No</button></span></div>`).join('')
+      ? f.approvals.map((a) => `<div class="appr"><span>${a.kind === 'upgrade' ? '<span class="tag tu">UPGRADE</span>' : ''}${esc(a.title)}<div class="d">${a.asked ? `You asked: “${esc(a.asked)}”. ` : ''}${esc(a.result || a.detail || '')}</div><div class="d st">${STEP[a.status] || esc(a.status)}</div></span><span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">${acts(a)}</span></div>`).join('')
       : '<div class="t">Nothing waiting.</div>';
     const rem = snap.reminders || [];
     const t12 = (hm) => { const [h, m] = hm.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
