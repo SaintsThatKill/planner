@@ -3,10 +3,12 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<meta name="theme-color" content="#0b0406" />
+<meta name="theme-color" content="#020203" />
 <title>Shadow</title>
 <link rel="manifest" href="manifest.webmanifest" />
-<link rel="apple-touch-icon" href="icon-180.png" />
+<link rel="apple-touch-icon" href="icon-180-v2.png?v=2" />
+<link rel="apple-touch-icon" sizes="180x180" href="icon-180-v2.png?v=2" />
+<link rel="icon" type="image/png" href="icon-192-v2.png?v=2" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <meta name="apple-mobile-web-app-title" content="Shadow" />
@@ -14,11 +16,11 @@
 <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet" />
 <style>
   :root {
-    --bg: #0b0406; --bg-glow: #3a0c16; --bg-mid: #1a060b; --border: #4a1820; --red-dim: #8f1f2a; --red-2: #e2303c;
-    --text: #f3e3e4; --muted: #a1777c; --ink: #1a0508; --ink-muted: #4a0f16;
-    --red: #ff3a46; --cyan: #5ef2ff; --yellow: #f4e600; --violet: #b14bff; --red-glow: rgba(255, 58, 70, 0.35);
-    --red-rgb: 255, 58, 70; --cyan-rgb: 94, 242, 255; --yellow-rgb: 244, 230, 0; --panel-rgb: 18, 5, 9; --panel-hi-rgb: 34, 9, 15;
-    --panel: rgba(18, 5, 9, 0.94);
+    --bg: #020203; --bg-glow: #1a0820; --bg-mid: #07040a; --border: #3a1840; --red-dim: #7a1f6c; --red-2: #e021c0; --surface-2: #120914;
+    --text: #f0ecf4; --muted: #9a8aa6; --ink: #12030f; --ink-muted: #4a0f40;
+    --red: #ff2bd6; --cyan: #5ef2ff; --yellow: #f4e600; --violet: #b14bff; --red-glow: rgba(255, 43, 214, 0.35);
+    --red-rgb: 255, 43, 214; --cyan-rgb: 94, 242, 255; --yellow-rgb: 244, 230, 0; --panel-rgb: 8, 5, 10; --panel-hi-rgb: 18, 10, 22;
+    --shade-rgb: 0, 0, 0; --yellow-text: var(--yellow);
     --mono: 'Share Tech Mono', ui-monospace, monospace; --body: 'Rajdhani', system-ui, sans-serif;
   }
   * { box-sizing: border-box; }
@@ -31,7 +33,7 @@
     radial-gradient(ellipse 90% 70% at 50% 25%, var(--bg-glow) 0%, var(--bg-mid) 55%, var(--bg) 100%);
     background-attachment: fixed; }
   body::after { content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 100;
-    background: repeating-linear-gradient(0deg, rgba(0,0,0,0.14) 0 1px, transparent 1px 3px); }
+    background: repeating-linear-gradient(0deg, rgba(var(--shade-rgb),0.14) 0 1px, transparent 1px 3px); }
   .glitch { position: relative; }
   .glitch::before, .glitch::after { content: attr(data-text); position: absolute; inset: 0; pointer-events: none; opacity: 0; }
   .glitch::before { color: var(--cyan); animation: glitchtx 3.4s infinite steps(1); clip-path: inset(0 0 55% 0); }
@@ -52,7 +54,7 @@
   .boot-log { width: min(300px, 80vw); min-height: 6.5em; font: .72rem/1.5 var(--mono); letter-spacing: .1em; color: var(--muted); }
   body { padding: calc(env(safe-area-inset-top) + 14px) 14px calc(env(safe-area-inset-bottom) + 24px); }
   .top { display: flex; justify-content: space-between; align-items: baseline; max-width: 980px; margin: 0 auto; }
-  h1 { margin: 0; font: 700 1.7rem var(--body); letter-spacing: .3em; color: var(--red); text-shadow: 0 0 14px rgba(255,58,70,.5); text-transform: uppercase; }
+  h1 { margin: 0; font: 700 1.7rem var(--body); letter-spacing: .3em; color: var(--red); text-shadow: 0 0 14px var(--red-glow); text-transform: uppercase; }
   .sys { font: .72rem var(--mono); color: var(--cyan); letter-spacing: .12em; }
   .badge { font: .65rem var(--mono); color: var(--yellow); border: 1px solid rgba(244,230,0,.5); padding: 1px 6px; letter-spacing: .1em; }
   .stage { position: relative; max-width: 980px; margin: 6px auto 0; display: grid; place-items: center; }
@@ -62,8 +64,8 @@
   .say b { color: var(--cyan); font-weight: inherit; }
   .controls { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
   button { font: 700 .85rem var(--body); letter-spacing: .14em; text-transform: uppercase; color: var(--text);
-    background: #22090f; border: 1px solid var(--red-dim); padding: 10px 16px; cursor: pointer; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%); }
-  button.talk { background: var(--red); color: #1a0508; border-color: var(--red); box-shadow: 0 0 18px rgba(255,58,70,.45); min-width: 170px; }
+    background: var(--surface-2); border: 1px solid var(--red-dim); padding: 10px 16px; cursor: pointer; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%); }
+  button.talk { background: var(--red); color: var(--ink); border-color: var(--red); box-shadow: 0 0 18px var(--red-glow); min-width: 170px; }
   button:active { transform: scale(.97); }
   .grid { max-width: 980px; margin: 18px auto 0; display: grid; gap: 10px; grid-template-columns: 1fr; }
   @media (min-width: 760px) { .grid { grid-template-columns: 1fr 1fr; } .wide { grid-column: 1 / -1; } }
@@ -90,20 +92,48 @@
   .bar i { display: block; height: 100%; width: 31%; background: var(--cyan); box-shadow: 0 0 10px var(--cyan); }
   .vlogin { display: grid; gap: 8px; max-width: 320px; margin: 12px auto 0; font: .72rem var(--mono); color: var(--muted); text-align: center; }
   .vlogin[hidden] { display: none; }
-  .vlogin input { font-size: 16px; padding: 10px; background: #0b0710; color: #eee; border: 1px solid #3a2340; }
-  .vlogin button { padding: 10px; background: #f4e600; color: #000; border: 0; font-weight: 700; letter-spacing: .1em; }
-  .vstat { text-align: center; font: .72rem var(--mono); color: #f4e600; margin-top: 10px; height: 1.2em; overflow: hidden; }
+  .vlogin input { font-size: 16px; padding: 10px; background: rgba(var(--panel-rgb), .9); color: var(--text); border: 1px solid var(--border); }
+  .vlogin button { padding: 10px; background: var(--yellow); color: var(--ink); border: 0; font-weight: 700; letter-spacing: .1em; }
+  .vstat { text-align: center; font: .72rem var(--mono); color: var(--yellow-text); margin-top: 10px; height: 1.2em; overflow: hidden; }
   .typebar { display: flex; gap: 6px; max-width: 420px; margin: 10px auto 0; }
-  .typebar input { flex: 1; font-size: 16px; padding: 9px 10px; background: #0b0710; color: var(--text); border: 1px solid var(--border); font-family: var(--body); }
+  .typebar input { flex: 1; font-size: 16px; padding: 9px 10px; background: rgba(var(--panel-rgb), .9); color: var(--text); border: 1px solid var(--border); font-family: var(--body); }
   .typebar button { padding: 9px 12px; }
   .appr .no { background: transparent; }
   .appr .d { font-size: .8rem; color: var(--muted); }
+  .topr { display: flex; align-items: center; gap: 6px; }
+  button.ico { padding: 5px 9px; font-size: .95rem; letter-spacing: 0; clip-path: none; background: rgba(var(--panel-rgb), .85); }
+  .overlay { position: fixed; inset: 0; z-index: 500; background: rgba(0,0,0,.6); display: flex; align-items: flex-start; justify-content: center; padding: calc(env(safe-area-inset-top) + 20px) 12px 20px; overflow-y: auto; }
+  .overlay[hidden] { display: none; }
+  .overlay .card { width: min(440px, 100%); }
+  .seg { display: flex; gap: 6px; margin-bottom: 10px; } .seg button { flex: 1; } .seg button.active { background: var(--red); color: var(--ink); border-color: var(--red); }
+  .slot { display: grid; grid-template-columns: 44px 1fr auto; gap: 10px; align-items: center; padding: 7px 0; border-bottom: 1px dashed rgba(var(--red-rgb), .15); }
+  .slot input[type=color] { width: 44px; height: 34px; border: 1px solid var(--border); background: none; padding: 0; }
+  .slot small { display: block; color: var(--muted); font-size: .78rem; }
+  .presets { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+  .presets button { font-size: .72rem; padding: 7px 10px; display: inline-flex; gap: 6px; align-items: center; }
+  .presets button.active { border-color: var(--yellow); color: var(--yellow-text); }
+  .sw { display: inline-flex; } .sw i { width: 9px; height: 14px; display: block; }
+  .h3 { font: 700 .78rem var(--body); text-transform: uppercase; letter-spacing: .1em; color: var(--red); margin: 14px 0 6px; } .h3::before { content: '// '; color: var(--muted); }
+  .frow { display: flex; gap: 6px; margin-top: 6px; } .frow input { flex: 1; font-size: 16px; padding: 8px; background: rgba(var(--panel-rgb), .9); color: var(--text); border: 1px solid var(--border); }
+  button.primary { background: var(--yellow); color: var(--ink); border-color: var(--yellow); }
+  .linkish { background: none; border: 0; color: var(--muted); text-decoration: underline; clip-path: none; padding: 8px 0; font-size: .75rem; }
+  .al-row { padding: 9px 0; border-bottom: 1px dashed rgba(var(--red-rgb), .15); }
+  .al-row.off { opacity: .6; }
+  .al-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .al-head small { display: block; color: var(--muted); font-size: .78rem; }
+  .al-row input[type=time] { font-size: 16px; background: rgba(var(--panel-rgb), .9); color: var(--text); border: 1px solid var(--border); padding: 5px; margin-top: 6px; }
+  .switch { width: 46px; height: 26px; padding: 0; position: relative; clip-path: none; border-radius: 13px; background: rgba(var(--panel-rgb), .9); flex: none; }
+  .switch i { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--muted); transition: left .15s; }
+  .switch.on { background: var(--red); border-color: var(--red); } .switch.on i { left: 23px; background: var(--ink); }
+  .al-status { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 0 4px; }
+  .muted { color: var(--muted); }
   .note { text-align: center; font: .7rem var(--mono); color: var(--muted); margin-top: 16px; }
 </style>
+<script>/* apply saved colors before first paint */try{const v=JSON.parse(localStorage.getItem('shadow-theme-vars')||'null');if(v)for(const k in v)document.documentElement.style.setProperty(k,v[k]);}catch(e){}</script>
 </head>
 <body>
   <div class="boot-screen" id="boot" role="status" aria-live="polite">
-    <img class="boot-logo" src="icon-192.png" alt="" />
+    <img class="boot-logo" src="icon-192-v2.png?v=2" alt="" />
     <div class="boot-title glitch" data-text="Waking The Ghost">Waking The Ghost</div>
     <div class="boot-bar"><div id="bootBar"></div></div>
     <div class="boot-pct" id="bootPct">0%</div>
@@ -111,7 +141,7 @@
   </div>
   <div class="top">
     <h1 class="glitch" data-text="SHADOW">SHADOW</h1>
-    <div><span class="sys" id="clock"></span></div>
+    <div class="topr"><span class="sys" id="clock"></span><button class="ico" id="openColors" aria-label="Colors">◐</button><button class="ico" id="openAlerts" aria-label="Notifications">🔔</button></div>
   </div>
 
   <div class="stage">
@@ -164,6 +194,28 @@
     </div>
   </div>
   <div class="note"><a href="../" style="color:var(--muted)">Open the planner</a></div>
+
+<div class="overlay" id="colorsPanel" hidden>
+  <div class="card" role="dialog" aria-label="Colors">
+    <h2>Colors <span><button id="closeColors">Done</button></span></h2>
+    <div class="seg"><button data-mode="dark">☾ Dark</button><button data-mode="light">☀ Light</button></div>
+    <div id="slots"></div>
+    <div class="t">Tap a color to open the color wheel. Changes show instantly.</div>
+    <div class="h3">Presets</div>
+    <div class="presets" id="presets"></div>
+    <form class="frow" id="savePreset"><input id="presetName" placeholder="Name this preset" maxlength="24"><button class="primary">Save preset</button></form>
+    <button class="linkish" id="resetColors">Back to the default colors</button>
+  </div>
+</div>
+<div class="overlay" id="alertsPanel" hidden>
+  <div class="card" role="dialog" aria-label="Notifications">
+    <h2>Notifications <span><button id="closeAlerts">Done</button></span></h2>
+    <div class="al-status" id="alStatus"></div>
+    <div class="t" id="alNote"></div>
+    <div class="h3">From Shadow</div>
+    <div id="alRows"></div>
+  </div>
+</div>
 
 <script>
 // ── Startup screen, same as the planner's: fills over ~2.3s, waits at 92% for Shadow's data ──
@@ -557,10 +609,14 @@ async function listen() {
   if (!convo) return;
   const token = await plannerToken();
   if (!token || !window.MediaRecorder || !navigator.mediaDevices) return listenPhone();
-  let stream;
-  try { stream = await getMic(); } catch (e) {
+  let stream = null, micErr = null;
+  for (let i = 0; i < 4 && !stream; i++) { // iPhone sometimes says "not ready" (InvalidStateError) while audio is switching: wait and retry
+    try { stream = await getMic(); } catch (e) { if (!e || e.name !== 'InvalidStateError' || i === 3) { micErr = e; break; } await new Promise((r) => setTimeout(r, 500)); }
+  }
+  if (!convo) return;
+  if (!stream) { const e = micErr;
     if (e && e.name === 'NotAllowedError' && !micRetried) { micRetried = true; voiceNote('Tap Talk to Shadow once more to switch the mic on.'); endConvo(); return; }
-    voiceNote(`Mic problem: ${e && e.name}. Send this to Claude.`); listenPhone(); return;
+    voiceNote(`Mic problem: ${e && e.name}. Using iPhone listening instead.`); listenPhone(); return;
   }
   if (!convo) return;
   setMode('listening'); say.innerHTML = '<span style="color:var(--muted)">listening…</span>';
@@ -639,9 +695,9 @@ function listenPhone() { // fallback: iPhone's own speech recognition
   try { rec.start(); } catch { /* already running */ }
 }
 function startConvo() {
+  if (navigator.mediaDevices && window.MediaRecorder) getMic().catch(() => {}); // ask for the mic first, inside the tap
   unlockAudio();
   try { if (!micCtx) micCtx = new (window.AudioContext || window.webkitAudioContext)(); micCtx.resume(); } catch { /* ok */ }
-  if (navigator.mediaDevices && window.MediaRecorder) getMic().catch(() => {}); // ask for the mic inside the tap
   convo = true; talk.textContent = '■ End conversation';
   speak(pickOne(["Yeah? I'm listening.", "Talk to me, choom.", "What's eating you?"]));
 }
@@ -723,6 +779,161 @@ loadFeed();
 setInterval(() => { if (document.visibilityState === 'visible') loadFeed(); }, 30000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') loadFeed(); });
 document.getElementById('vlogin').addEventListener('submit', () => setTimeout(loadFeed, 1500));
+
+// ── Supabase as Saint (for settings and notification sign-up) ──
+const SB = 'https://jqxwcpaupnofrkekytwy.supabase.co', SB_KEY = 'sb_publishable_MLQde35CyY1kRCBNNVFW0g_1FMxO4bg';
+async function sdb(method, path, body, prefer) {
+  const token = await plannerToken(); if (!token) throw new Error('Sign in first');
+  const r = await fetch(`${SB}/rest/v1/${path}`, { method, headers: { apikey: SB_KEY, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(prefer ? { Prefer: prefer } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).message || `${method} ${r.status}`);
+  const t = await r.text(); return t ? JSON.parse(t) : null;
+}
+let settingsCache = null;
+async function getSettings() { if (!settingsCache) settingsCache = (await sdb('GET', 'settings?select=data'))?.[0]?.data || {}; return settingsCache; }
+async function saveSettings(patch) { settingsCache = { ...(settingsCache || {}), ...patch }; return sdb('POST', 'rpc/patch_settings', { p_patch: patch }); }
+
+// ── Colors: same engine as the planner (main, accent, highlight + dark/light); Shadow's default is black with magenta and cyan ──
+const DEFAULT_THEME = { mode: 'dark', main: '#ff2bd6', accent: '#5ef2ff', highlight: '#f4e600' };
+const BUILT_IN = [
+  { name: 'Shadow', ...DEFAULT_THEME },
+  { name: 'Arasaka', mode: 'dark', main: '#ff3a46', accent: '#5ef2ff', highlight: '#f4e600' },
+  { name: 'Netwatch', mode: 'dark', main: '#2f7bff', accent: '#5ef2ff', highlight: '#ffffff' },
+  { name: 'Militech', mode: 'dark', main: '#39d353', accent: '#c6ff3a', highlight: '#f4e600' },
+  { name: 'Ultraviolet', mode: 'dark', main: '#b14bff', accent: '#ff4fd8', highlight: '#5ef2ff' },
+  { name: 'Afterlife', mode: 'dark', main: '#ff8a1f', accent: '#ffd23a', highlight: '#ff3a46' },
+  { name: 'Corpo Day', mode: 'light', main: '#e2303c', accent: '#0a8fa3', highlight: '#f4e600' },
+];
+const hexToRgb = (h) => { h = String(h).replace('#', ''); if (h.length === 3) h = h.split('').map((c) => c + c).join(''); const n = parseInt(h, 16) || 0; return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+const rgbToHsl = ([r, g, b]) => { r /= 255; g /= 255; b /= 255; const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2; if (mx === mn) return [0, 0, l * 100]; const d = mx - mn, s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn); const h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; return [h * 60, s * 100, l * 100]; };
+const hsl = (h, s, l) => { s /= 100; l /= 100; const k = (n) => (n + h / 30) % 12, a = s * Math.min(l, 1 - l); const f = (n) => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1)); return [f(0), f(8), f(4)].map((v) => Math.round(v * 255)); };
+const hx = (rgb) => `#${rgb.map((v) => v.toString(16).padStart(2, '0')).join('')}`, trip = (rgb) => rgb.join(', ');
+const capL = (rgb, max) => { const [h, s, l] = rgbToHsl(rgb); return l > max ? hsl(h, s, max) : rgb; };
+const shiftL = (rgb, dl) => { const [h, s, l] = rgbToHsl(rgb); return hsl(h, s, Math.max(0, Math.min(100, l + dl))); };
+function themeVars(t) {
+  const light = t.mode === 'light';
+  let main = hexToRgb(t.main), accent = hexToRgb(t.accent), hi = hexToRgb(t.highlight);
+  if (light) { main = capL(main, 50); accent = capL(accent, 38); hi = capL(hi, 52); }
+  const [h, sRaw] = rgbToHsl(main), s = Math.min(sRaw, 70);
+  const v = light ? { bg: hsl(h, s * .35, 94), surface2: hsl(h, s * .3, 92), border: hsl(h, s * .35, 76), text: hsl(h, s * .4, 12), muted: hsl(h, s * .2, 40), panel: hsl(h, s * .3, 97.5), panelHi: hsl(h, s * .3, 99.5), glow: hsl(h, s * .6, 86), mid: hsl(h, s * .4, 92), shade: hsl(h, s * .3, 62), ink: hsl(h, s * .7, 8), inkMuted: hsl(h, s * .6, 22) }
+    : { bg: hsl(h, s * .85, 3), surface2: hsl(h, s * .8, 8.5), border: hsl(h, s * .7, 19), text: hsl(h, s * .45, 92), muted: hsl(h, s * .2, 55), panel: hsl(h, s * .85, 4.5), panelHi: hsl(h, s * .8, 8.5), glow: hsl(h, s * .9, 13), mid: hsl(h, s * .85, 6), shade: [0, 0, 0], ink: hsl(h, s, 6), inkMuted: hsl(h, s * .9, 17) };
+  return { '--bg': hx(v.bg), '--surface-2': hx(v.surface2), '--border': hx(v.border), '--text': hx(v.text), '--muted': hx(v.muted),
+    '--red': hx(main), '--red-rgb': trip(main), '--red-2': hx(shiftL(main, -8)), '--red-dim': hx(shiftL(main, light ? 12 : -25)), '--red-glow': `rgba(${trip(main)}, ${light ? .22 : .35})`,
+    '--cyan': hx(accent), '--cyan-rgb': trip(accent), '--yellow': hx(hi), '--yellow-rgb': trip(hi), '--yellow-text': light ? hx(capL(hi, 34)) : hx(hi),
+    '--shade-rgb': trip(v.shade), '--panel-rgb': trip(v.panel), '--panel-hi-rgb': trip(v.panelHi), '--ink': hx(v.ink), '--ink-muted': hx(v.inkMuted), '--bg-glow': hx(v.glow), '--bg-mid': hx(v.mid), 'color-scheme': light ? 'light' : 'dark' };
+}
+const sameTheme = (a, b) => ['mode', 'main', 'accent', 'highlight'].every((k) => String(a?.[k]).toLowerCase() === String(b?.[k]).toLowerCase());
+let theme = (() => { try { return JSON.parse(localStorage.getItem('shadow-theme')) || DEFAULT_THEME; } catch { return DEFAULT_THEME; } })();
+function applyTheme(t, save = true) {
+  theme = { ...DEFAULT_THEME, ...t }; const root = document.documentElement, vars = themeVars(theme), isDef = sameTheme(theme, DEFAULT_THEME);
+  for (const [k, val] of Object.entries(vars)) { if (isDef) root.style.removeProperty(k); else root.style.setProperty(k, val); }
+  try { localStorage.setItem('shadow-theme', JSON.stringify(theme)); if (isDef) localStorage.removeItem('shadow-theme-vars'); else localStorage.setItem('shadow-theme-vars', JSON.stringify(vars)); } catch { /* full */ }
+  document.querySelector('meta[name="theme-color"]').setAttribute('content', isDef ? '#020203' : vars['--bg']);
+  if (save) { clearTimeout(applyTheme.t); applyTheme.t = setTimeout(() => saveSettings({ shadowTheme: theme }).catch(() => {}), 700); }
+  renderColors();
+}
+const SLOTS = [['main', 'Main', 'Title bars, borders, Talk button'], ['accent', 'Accent', 'Numbers, status, highlights'], ['highlight', 'Highlight', 'Approve, sign-in, notes']];
+const swatch = (t) => `<span class="sw"><i style="background:${t.main}"></i><i style="background:${t.accent}"></i><i style="background:${t.highlight}"></i></span>`;
+function renderColors() {
+  const panel = document.getElementById('colorsPanel'); if (!panel || panel.hidden) return;
+  panel.querySelectorAll('.seg button').forEach((b) => b.classList.toggle('active', b.dataset.mode === theme.mode));
+  const slots = document.getElementById('slots');
+  if (!slots.children.length) {
+    slots.innerHTML = SLOTS.map(([k, label, hint]) => `<label class="slot"><input type="color" data-k="${k}" aria-label="${label} color"><span><b>${label}</b><small>${hint}</small></span><span class="t" data-hex="${k}"></span></label>`).join('');
+    slots.querySelectorAll('input').forEach((inp) => inp.addEventListener('input', () => applyTheme({ ...theme, [inp.dataset.k]: inp.value })));
+  }
+  slots.querySelectorAll('input').forEach((inp) => { if (document.activeElement !== inp) inp.value = theme[inp.dataset.k]; });
+  slots.querySelectorAll('[data-hex]').forEach((el) => { el.textContent = theme[el.dataset.hex].toUpperCase(); });
+  const mine = settingsCache?.shadowThemePresets || [];
+  document.getElementById('presets').innerHTML = [...BUILT_IN.map((p, i) => ({ ...p, i, built: true })), ...mine.map((p, i) => ({ ...p, i }))].map((p) =>
+    `<button class="${sameTheme(p, theme) ? 'active' : ''}" data-p="${p.built ? 'b' : 'm'}${p.i}">${swatch(p)}${esc(p.name)}${p.name === 'Shadow' && p.built ? ' <small>default</small>' : ''}${p.built ? '' : ' <span data-del="' + p.i + '">×</span>'}</button>`).join('');
+  document.getElementById('resetColors').hidden = sameTheme(theme, DEFAULT_THEME);
+}
+document.getElementById('openColors').onclick = async () => { document.getElementById('colorsPanel').hidden = false; renderColors(); try { await getSettings(); renderColors(); } catch { /* signed out */ } };
+document.getElementById('closeColors').onclick = () => { document.getElementById('colorsPanel').hidden = true; };
+document.getElementById('colorsPanel').addEventListener('click', (e) => { if (e.target.id === 'colorsPanel') e.target.hidden = true; });
+document.querySelectorAll('#colorsPanel .seg button').forEach((b) => { b.onclick = () => applyTheme({ ...theme, mode: b.dataset.mode }); });
+document.getElementById('presets').addEventListener('click', async (e) => {
+  const del = e.target.closest('[data-del]');
+  if (del) { e.stopPropagation(); const list = (settingsCache?.shadowThemePresets || []).filter((_, i) => i !== Number(del.dataset.del)); await saveSettings({ shadowThemePresets: list }).catch(() => {}); renderColors(); return; }
+  const b = e.target.closest('button[data-p]'); if (!b) return;
+  const id = b.dataset.p, p = id[0] === 'b' ? BUILT_IN[Number(id.slice(1))] : (settingsCache?.shadowThemePresets || [])[Number(id.slice(1))];
+  if (p) applyTheme(p);
+});
+document.getElementById('savePreset').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try { await getSettings(); } catch { voiceNote('Sign in to save presets.'); return; }
+  const list = settingsCache.shadowThemePresets || [], name = document.getElementById('presetName').value.trim() || `Preset ${list.length + 1}`;
+  await saveSettings({ shadowThemePresets: [...list.filter((p) => p.name !== name), { name, mode: theme.mode, main: theme.main, accent: theme.accent, highlight: theme.highlight }] }).catch(() => {});
+  document.getElementById('presetName').value = ''; renderColors();
+});
+document.getElementById('resetColors').onclick = () => applyTheme(DEFAULT_THEME);
+// Colors follow you across devices
+(async () => { try { const st = await getSettings(); if (st.shadowTheme && !sameTheme(st.shadowTheme, theme)) applyTheme(st.shadowTheme, false); } catch { /* signed out */ } })();
+
+// ── Notifications: Shadow's own, separate from the planner's ──
+const DEFAULT_NOTIFY = { approvals: { on: true }, checkIn: { on: true, time: '10:00' }, quiet: { on: true, from: '23:00', to: '07:00' } };
+const NOTIFY_ROWS = [
+  ['approvals', 'New approvals', 'When Shadow suggests a fix or feature that needs your OK'],
+  ['checkIn', 'Daily check-in', 'A short rundown in his voice: gigs, water, bots', 'time'],
+  ['quiet', 'Quiet hours', 'Nothing from Shadow during these hours', 'range'],
+];
+let nprefs = null;
+const b64ToBytes = (s) => { const pad = '='.repeat((4 - (s.length % 4)) % 4); const raw = atob((s + pad).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(raw, (c) => c.charCodeAt(0)); };
+const standalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+async function pushState() {
+  if (!('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window)) return /iPhone|iPad/.test(navigator.userAgent) && !standalone() ? 'needs-home' : 'unsupported';
+  if (Notification.permission === 'denied') return 'denied';
+  const reg = await navigator.serviceWorker.ready; return (await reg.pushManager.getSubscription()) ? 'on' : 'off';
+}
+async function renderAlerts(state) {
+  state = state || await pushState().catch(() => 'unsupported');
+  const st = document.getElementById('alStatus');
+  st.innerHTML = {
+    'needs-home': '<span>iPhones only allow notifications for Home Screen apps. In Safari tap <b>Share → Add to Home Screen</b>, open Shadow from that icon, then come back here.</span>',
+    unsupported: '<span>This browser can\'t get notifications. Open Shadow from its Home Screen icon (iOS 16.4+).</span>',
+    denied: '<span>Notifications are blocked. Turn them on in iPhone <b>Settings → Notifications → Shadow</b>.</span>',
+    off: '<span>Notifications are <b>off</b> on this phone.</span><button class="primary" id="alOn">Turn on</button>',
+    working: '<span>Working…</span>',
+    on: '<span>Notifications are <b>on</b> for this phone.</span><span style="display:flex;gap:6px"><button id="alTest">Send test</button><button id="alOff">Turn off</button></span>',
+  }[state];
+  const on = document.getElementById('alOn'), off = document.getElementById('alOff'), test = document.getElementById('alTest'), note = document.getElementById('alNote');
+  if (on) on.onclick = async () => {
+    renderAlerts('working'); note.textContent = '';
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') return renderAlerts(perm === 'denied' ? 'denied' : 'off');
+      const key = (await sdb('GET', 'net_status?id=eq.9&select=data'))?.[0]?.data?.vapid_public;
+      if (!key) { note.textContent = 'The server hasn\'t set up notifications yet.'; return renderAlerts('off'); }
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(key) });
+      const json = sub.toJSON();
+      await sdb('POST', 'push_subs?on_conflict=endpoint', { endpoint: json.endpoint, sub: json, device: navigator.userAgent.slice(0, 120), app: 'shadow' }, 'resolution=merge-duplicates,return=minimal');
+      note.textContent = 'Done. Try “Send test”.'; renderAlerts('on');
+    } catch (e) { note.textContent = `Couldn't turn on: ${e.message}`; renderAlerts('off'); }
+  };
+  if (off) off.onclick = async () => {
+    renderAlerts('working');
+    try { const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription(); if (sub) { await sdb('DELETE', `push_subs?endpoint=eq.${encodeURIComponent(sub.endpoint)}`).catch(() => {}); await sub.unsubscribe(); } }
+    finally { note.textContent = 'Off for this phone.'; renderAlerts('off'); }
+  };
+  if (test) test.onclick = () => { saveSettings({ shadowNotifyTest: { nonce: Math.random().toString(36).slice(2), at: new Date().toISOString() } }).catch(() => {}); note.textContent = 'Test sent. It should arrive within about 10 seconds.'; };
+  const rows = document.getElementById('alRows');
+  if (!nprefs) { rows.innerHTML = '<div class="t">Loading…</div>'; return; }
+  rows.innerHTML = NOTIFY_ROWS.map(([k, title, hint, kind]) => `<div class="al-row ${nprefs[k].on ? '' : 'off'}"><div class="al-head"><span><b>${title}</b><small>${hint}</small></span><button type="button" class="switch ${nprefs[k].on ? 'on' : ''}" data-sw="${k}" aria-label="${title}"><i></i></button></div>${
+    nprefs[k].on && kind === 'time' ? `<input type="time" data-k="${k}" data-f="time" value="${nprefs[k].time}">` : ''}${
+    nprefs[k].on && kind === 'range' ? `<span class="t">from </span><input type="time" data-k="${k}" data-f="from" value="${nprefs[k].from}"><span class="t"> to </span><input type="time" data-k="${k}" data-f="to" value="${nprefs[k].to}">` : ''}</div>`).join('');
+}
+function saveNotify() { clearTimeout(saveNotify.t); saveNotify.t = setTimeout(() => saveSettings({ shadowNotify: { ...nprefs, tz: Intl.DateTimeFormat().resolvedOptions().timeZone } }).catch(() => {}), 600); }
+document.getElementById('alRows').addEventListener('click', (e) => { const b = e.target.closest('[data-sw]'); if (!b) return; nprefs[b.dataset.sw].on = !nprefs[b.dataset.sw].on; saveNotify(); renderAlerts(); });
+document.getElementById('alRows').addEventListener('change', (e) => { const i = e.target.closest('input[data-k]'); if (!i) return; nprefs[i.dataset.k][i.dataset.f] = i.value; saveNotify(); });
+document.getElementById('openAlerts').onclick = async () => {
+  document.getElementById('alertsPanel').hidden = false; renderAlerts();
+  try { const st = await getSettings(); nprefs = Object.fromEntries(Object.entries(DEFAULT_NOTIFY).map(([k, v]) => [k, { ...v, ...(st.shadowNotify?.[k] || {}) }])); renderAlerts(); }
+  catch { document.getElementById('alRows').innerHTML = '<div class="t">Sign in first.</div>'; }
+};
+document.getElementById('closeAlerts').onclick = () => { document.getElementById('alertsPanel').hidden = true; };
+document.getElementById('alertsPanel').addEventListener('click', (e) => { if (e.target.id === 'alertsPanel') e.target.hidden = true; });
+
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 </script>
