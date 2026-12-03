@@ -602,12 +602,13 @@ function threadsOf(mesh, step = 0.25) {
 let styleRefs = [];
 async function loadStyle() {
   styleRefs = await items('style_refs');
-  $('styleRefs').innerHTML = styleRefs.map((r) => `<div class="ref"><img src="${r.thumb || ''}" alt=""><span>${r.kind === 'model' ? '🧊' : '🖼'} ${esc(r.name)}</span><button data-sdel="${r.id}">✕</button></div>`).join('');
+  $('styleRefs').innerHTML = styleRefs.map((r) => `<div class="ref"><img src="${r.thumb || ''}" alt=""><span title="${esc(r.group || '')}">${r.kind === 'model' ? '🧊' : '🖼'} ${esc(r.name)}</span><button data-sdel="${r.id}">✕</button></div>`).join('');
   const st = settings.bizStyle;
   $('styleOut').innerHTML = st?.profile ? `<div class="h3" style="margin-top:12px">What Shadow thinks your style is</div><textarea id="styleText" rows="9" style="width:100%">${esc(st.profile)}</textarea>
     <div class="t">Fix anything he got wrong, then save. ${st.at ? `Learned ${new Date(st.at).toLocaleDateString()} from ${st.refs} pieces.` : ''}</div><button id="styleSave" style="margin-top:6px">Save my edits</button>` : '';
-  $('learnStyle').textContent = styleRefs.length ? `Learn my style (${styleRefs.length} pieces)` : 'Add a few pieces first';
-  $('learnStyle').disabled = !styleRefs.length;
+  // pieces from his SPS STL folder (rendered on his Mac) are added by the server on the first "Learn my style"
+  $('learnStyle').textContent = styleRefs.some((r) => r.bundled) ? `Learn my style (${styleRefs.length} pieces)` : `Learn my style (your SPS STL library${styleRefs.length ? ` + ${styleRefs.length} uploads` : ''})`;
+  $('learnStyle').disabled = false;
 }
 async function addStyleFiles(files, kind) {
   let done = 0;
