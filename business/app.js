@@ -66,7 +66,7 @@ $('login').addEventListener('submit', async (e) => {
 });
 
 // ── Tabs ──
-const TABS = ['quote', 'library', 'models', 'supplies', 'proofs', 'ideas'];
+const TABS = ['quote', 'library', 'models', 'supplies', 'proofs', 'ideas', 'names'];
 function show(tab) {
   for (const t of TABS) { $(`tab-${t}`).hidden = t !== tab; document.querySelector(`[data-tab="${t}"]`).classList.toggle('active', t === tab); }
   try { localStorage.setItem('biz-tab', tab); } catch { /* fine */ }
@@ -777,9 +777,32 @@ function renderFlavors() {
   const kept = new Set(fnKept.map((k) => k.name.toLowerCase()));
   const vote = (n) => fnVotes.find((v) => v.name.toLowerCase() === n.toLowerCase())?.vote;
   $('fnList').innerHTML = fnNames.map((n, i) => `<div class="fn"><span><b>${esc(n.name)}</b><small>${esc([n.combo, n.note].filter(Boolean).join(' · '))}</small></span><span style="display:flex;gap:6px"><button class="${vote(n.name) === 'up' ? 'on' : ''}" data-fvote="${i}" data-v="up" title="More like this">👍</button><button class="${vote(n.name) === 'down' ? 'on' : ''}" data-fvote="${i}" data-v="down" title="Less like this">👎</button><button data-fcopy="${i}">⧉</button><button class="${kept.has(n.name.toLowerCase()) ? 'on' : ''}" data-fkeep="${i}">${kept.has(n.name.toLowerCase()) ? '★' : '☆'}</button></span></div>`).join('');
-  $('fnSaved').innerHTML = fnKept.length ? `<div class="h3" style="margin-top:12px">Kept (${fnKept.length})</div>${fnKept.map((k) => `<div class="fn"><span><b>${esc(k.name)}</b><small>${esc(k.combo || '')}</small></span><span style="display:flex;gap:6px"><button data-fcopyk="${k.id}">⧉</button><button data-funkeep="${k.id}">✕</button></span></div>`).join('')}
-    <button id="fnCopyAll" style="margin-top:8px">Copy all kept names</button>` : '';
+  $('fnListTools').innerHTML = fnNames.length ? `<button class="ghost" id="fnKeepUp">☆ Keep all 👍 (${fnNames.filter((n) => vote(n.name) === 'up').length})</button><button class="ghost" id="fnClear">🧹 Clear this list</button>` : '';
+  renderNameLib();
 }
+// ── Name library: kept + your own names, by category (the generator studies it) ──
+let nlCat = 'All';
+const catOf = (k) => k.category || String(k.combo || '').split('+').slice(1).join('+').trim() || 'Uncategorized';
+function renderNameLib() {
+  const cats = [...new Set(fnKept.map(catOf))].sort();
+  if (nlCat !== 'All' && !cats.includes(nlCat)) nlCat = 'All';
+  $('nlCats').innerHTML = ['All', ...cats].map((c) => `<button class="${c === nlCat ? 'on' : ''}" data-nlc="${esc(c)}">${esc(c)} ${c === 'All' ? fnKept.length : fnKept.filter((k) => catOf(k) === c).length}</button>`).join('');
+  $('nlCatList').innerHTML = cats.map((c) => `<option value="${esc(c)}">`).join('');
+  const q = $('nlQ').value.trim().toLowerCase();
+  const list = fnKept.filter((k) => (nlCat === 'All' || catOf(k) === nlCat) && (!q || `${k.name} ${catOf(k)} ${k.note || ''}`.toLowerCase().includes(q)));
+  $('fnSaved').innerHTML = list.length ? list.map((k) => `<div class="fn"><span><b>${esc(k.name)}</b><small>${esc(catOf(k))}${k.source === 'mine' ? ' · yours' : ''}${k.note ? ` · ${esc(k.note)}` : ''}</small></span><span style="display:flex;gap:6px"><button data-fcopyk="${k.id}">⧉</button><button data-fcat="${k.id}" title="Change category">🏷</button><button data-funkeep="${k.id}">✕</button></span></div>`).join('')
+    + `<button id="fnCopyAll" style="margin-top:8px">Copy ${list.length} name${list.length === 1 ? '' : 's'}</button>` : '<div class="t">No names here yet.</div>';
+}
+$('nlQ').addEventListener('input', renderNameLib);
+$('nlCats').addEventListener('click', (e) => { const b = e.target.closest('[data-nlc]'); if (!b) return; nlCat = b.dataset.nlc; renderNameLib(); });
+$('nlAdd').onclick = async () => {
+  const names = $('nlNew').value.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean), cat = $('nlCat').value.trim() || 'Uncategorized';
+  if (!names.length) return;
+  const have = new Set(fnKept.map((k) => k.name.toLowerCase())), add = names.filter((n) => !have.has(n.toLowerCase()));
+  for (const n of add) await addItem('flavor_names', { name: n, category: cat, source: 'mine', at: today() });
+  $('nlNew').value = ''; fnKept = await items('flavor_names'); nlCat = cat; renderNameLib();
+  $('nlAdd').textContent = `Added ${add.length}${names.length > add.length ? ` (${names.length - add.length} already there)` : ''} ✓`; setTimeout(() => { $('nlAdd').textContent = 'Add to library'; }, 3000);
+};
 // Your own names teach him your taste (saved in settings, sent with every batch)
 const fnExamples = () => $('fnEx').value.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean).slice(0, 60);
 $('fnExSave').onclick = async () => { const b = $('fnExSave'); try { await saveSettings({ bizFlavorExamples: fnExamples() }); b.textContent = `Saved ✓ (${fnExamples().length})`; } catch (err) { b.textContent = `Didn't save: ${err.message}`; } setTimeout(() => { b.textContent = 'Save my examples'; }, 3500); };
@@ -798,8 +821,8 @@ $('fnGo').onclick = async () => {
   finally { clearTimeout(timer); b.disabled = false; b.textContent = 'Give me names'; }
 };
 const copyText = (t, msg = 'Copied.') => (navigator.clipboard?.writeText(t) || Promise.reject()).then(() => note(msg)).catch(() => note(t));
-$('tab-ideas').addEventListener('click', async (e) => {
-  const t = e.target.closest('button'); if (!t) return;
+$('tab-names').addEventListener('click', async (e) => {
+  const t = e.target.closest('button'); if (!t || t.closest('#nlCats')) return;
   if (t.dataset.fvote) {   // 👍/👎 teach him your taste; ☆ is just for names you want to keep
     const n = fnNames[+t.dataset.fvote], have = fnVotes.find((v) => v.name.toLowerCase() === n.name.toLowerCase());
     if (have) await delItem(have.id);
@@ -808,10 +831,20 @@ $('tab-ideas').addEventListener('click', async (e) => {
   }
   if (t.dataset.fcopy) copyText(fnNames[+t.dataset.fcopy].name);
   if (t.dataset.fcopyk) copyText(fnKept.find((k) => k.id === t.dataset.fcopyk)?.name || '');
-  if (t.id === 'fnCopyAll') copyText(fnKept.map((k) => k.name).join('\n'), 'All kept names copied.');
+  if (t.id === 'fnCopyAll') { const q = $('nlQ').value.trim().toLowerCase(); copyText(fnKept.filter((k) => (nlCat === 'All' || catOf(k) === nlCat) && (!q || `${k.name} ${catOf(k)}`.toLowerCase().includes(q))).map((k) => k.name).join('\n'), 'Names copied.'); }
+  if (t.id === 'fnClear') { if (!t.dataset.sure) { t.dataset.sure = '1'; t.textContent = 'Tap again to clear'; return; } fnNames = []; renderFlavors(); $('fnStatus').textContent = 'Cleared. Your 👍/👎 and kept names are saved.'; return; }
+  if (t.id === 'fnKeepUp') {
+    const have = new Set(fnKept.map((k) => k.name.toLowerCase())), ups = fnNames.filter((n) => fnVotes.some((v) => v.vote === 'up' && v.name.toLowerCase() === n.name.toLowerCase()) && !have.has(n.name.toLowerCase()));
+    for (const n of ups) await addItem('flavor_names', { name: n.name, combo: n.combo || '', category: $('fnB').value.trim() || "90's TV shows", note: n.note || '', source: 'kept', at: today() });
+    fnKept = await items('flavor_names'); renderFlavors(); return;
+  }
+  if (t.dataset.fcat) {
+    const k = fnKept.find((x) => x.id === t.dataset.fcat), c = prompt('Category for this name', catOf(k));
+    if (c && c.trim()) { await patchItem(k.id, { category: c.trim() }); fnKept = await items('flavor_names'); renderNameLib(); } return;
+  }
   if (t.dataset.fkeep) {
     const n = fnNames[+t.dataset.fkeep], have = fnKept.find((k) => k.name.toLowerCase() === n.name.toLowerCase());
-    if (have) await delItem(have.id); else await addItem('flavor_names', { name: n.name, combo: [$('fnA').value || 'strain names', $('fnB').value || "90's TV shows"].join(' + '), note: n.note || '', at: today() });
+    if (have) await delItem(have.id); else await addItem('flavor_names', { name: n.name, combo: n.combo || '', category: $('fnB').value.trim() || "90's TV shows", note: n.note || '', source: 'kept', at: today() });
     loadFlavors();
   }
   if (t.dataset.funkeep) { await delItem(t.dataset.funkeep); loadFlavors(); }
