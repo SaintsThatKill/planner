@@ -70,6 +70,8 @@
   .reset-name { font-size: .85rem; padding: 0 4px; background: none; border: 0; color: var(--muted); clip-path: none; text-shadow: none; }
   .name-input { font: 700 1.3rem var(--body); text-transform: uppercase; letter-spacing: .14em; color: var(--red); background: rgba(0,0,0,.5); border: 1px solid var(--red); padding: 2px 10px; width: min(460px, 80vw); }
   @media (max-width: 640px) { h1 { font-size: 1.35rem; letter-spacing: .14em; } .name-input { font-size: 1rem; width: 52vw; } }
+  @media (max-width: 430px) { #clock { display: none; } button.ico { padding: 4px 7px; font-size: .85rem; } .sys { gap: 4px; } h1 { font-size: 1.2rem; letter-spacing: .12em; } }
+  html, body { overflow-x: hidden; }
   .badge { font: .65rem var(--mono); color: var(--yellow); border: 1px solid rgba(244,230,0,.5); padding: 1px 6px; letter-spacing: .1em; }
   .stage { position: relative; max-width: 980px; margin: 6px auto 0; display: grid; place-items: center; }
   canvas { width: min(96%, 440px); height: auto; aspect-ratio: 760 / 900; display: block; touch-action: pan-y; cursor: grab; }
@@ -162,6 +164,13 @@
   .keybox { font: .8rem var(--mono); word-break: break-all; background: rgba(0,0,0,.4); border: 1px solid var(--border); padding: 8px; margin: 8px 0; user-select: all; }
   .steps { margin: 6px 0 0 18px; padding: 0; font-size: .9rem; } .steps li { margin: 4px 0; }
   button.brief { background: transparent; border-color: var(--red); color: var(--red); }
+  button.ico.on { background: var(--red); border-color: var(--red); }
+  .ghosted canvas { opacity: .55; filter: saturate(.4); }
+  .memrow { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; padding: 8px 0; border-bottom: 1px dashed rgba(var(--red-rgb), .15); }
+  .memrow button { padding: 3px 9px; clip-path: none; font-size: .75rem; }
+  .streaks { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .streak { font: .75rem var(--mono); border: 1px solid var(--red-dim); padding: 4px 8px; color: var(--text); }
+  .streak b { color: var(--cyan); }
   .note { text-align: center; font: .7rem var(--mono); color: var(--muted); margin-top: 16px; }
 </style>
 <script>/* apply saved colors before first paint */try{const v=JSON.parse(localStorage.getItem('shadow-theme-vars')||'null');if(v)for(const k in v)document.documentElement.style.setProperty(k,v[k]);}catch(e){}</script>
@@ -176,7 +185,7 @@
   </div>
   <div class="top">
     <div id="nameSlot"><h1 class="glitch app-name" id="appName" data-text="Shadow">Shadow<span class="edit-hint">✎</span></h1></div>
-    <div class="sys"><span id="clock"></span><button class="ico" id="openColors" aria-label="Colors">◐</button><button class="ico" id="openAlerts" aria-label="Notifications">🔔</button></div>
+    <div class="sys"><span id="clock"></span><button class="ico" id="openColors" aria-label="Colors">◐</button><button class="ico" id="openAlerts" aria-label="Notifications">🔔</button><button class="ico" id="openMemory" aria-label="Memory">🧠</button><button class="ico" id="ghostBtn" aria-label="Ghost mode">👻</button></div>
   </div>
 
   <div class="stage">
@@ -221,6 +230,7 @@
 
     <div class="card wide">
       <h2>Apps at a glance <span id="glanceAt"></span></h2>
+      <div class="streaks" id="streaks"></div>
       <div class="apps" id="glance">
         <div class="app"><b>Gigs</b><span class="v">—</span><div class="s">loading</div></div>
         <div class="app"><b>Water</b><span class="v">—</span><div class="s">loading</div></div>
@@ -260,6 +270,14 @@
     <div class="presets" id="presets"></div>
     <form class="frow" id="savePreset"><input id="presetName" placeholder="Name this preset" maxlength="24"><button class="primary">Save preset</button></form>
     <button class="linkish" id="resetColors">Back to the default colors</button>
+  </div>
+</div>
+<div class="overlay" id="memoryPanel" hidden>
+  <div class="card" role="dialog" aria-label="Memory">
+    <h2>What he knows <span><button id="closeMemory">Done</button></span></h2>
+    <div class="t">Everything Shadow remembers about you. Delete anything you don't want him to know.</div>
+    <div id="memList" style="margin-top:8px"><div class="t">Loading…</div></div>
+    <form class="frow" id="addMem"><input id="memText" placeholder="Teach him something…" maxlength="300"><button class="primary">Save</button></form>
   </div>
 </div>
 <div class="overlay" id="alertsPanel" hidden>
@@ -602,6 +620,13 @@ function stopSpeaking() {
 async function speak(text, thenListen = true) {
   stopSpeaking(); const me = speakSeq;
   say.textContent = text; // the whole line shows at once and stays still
+  if (ghost) { // ghost mode: he "talks" in text only — same glitching, no sound
+    setMode('speaking'); glitch = 1;
+    const ms = Math.min(9000, 900 + text.split(' ').length * 260);
+    const pulse = setInterval(() => { energy = Math.min(1, energy + rnd(0.2, 0.6)); if (Math.random() < 0.3) glitch = Math.max(glitch, rnd(0.4, 0.8)); }, 160);
+    setTimeout(() => { clearInterval(pulse); if (me !== speakSeq) return; if (convo && thenListen) setTimeout(listen, 250); else setMode('idle'); }, ms);
+    return;
+  }
   const token = await plannerToken();
   if (me !== speakSeq) return;
   if (!token) { voiceNote('Phone voice for now: sign in below to use Johnny V2.'); document.getElementById('vlogin').hidden = false; return speakLocal(text, thenListen); }
@@ -820,7 +845,7 @@ document.getElementById('typebar').addEventListener('submit', async (ev) => {
 
 // ── Dashboard: activity, approvals, apps at a glance, scorecard ──
 const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const TAGS = { GIGS: 'tb', GRUB: 'tg', CHROME: 'tg', NET: 'tn', FIX: 'tr', MEMORY: 'tn', REMIND: 'tr', BIZ: 'tn', REPORT: 'tr' };
+const TAGS = { GIGS: 'tb', GRUB: 'tg', CHROME: 'tg', NET: 'tn', FIX: 'tr', MEMORY: 'tn', REMIND: 'tr', BIZ: 'tn', REPORT: 'tr', EDDIES: 'tn' };
 const when = (iso) => {
   const d = new Date(iso), now = new Date();
   const t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(' AM', 'a').replace(' PM', 'p');
@@ -854,6 +879,8 @@ async function loadFeed() {
     document.getElementById('reminders').innerHTML = rem.length
       ? rem.map((r) => `<div class="row"><span class="t">${t12(r.time)}</span><span>${esc(r.text)} <span class="t">· ${r.repeat === 'once' ? esc(r.date || 'once') : r.repeat}</span></span></div>`).join('')
       : '<div class="t">None yet. Try: "remind me to do 100 push-ups every morning".</div>';
+    const st = snap.streaks;
+    document.getElementById('streaks').innerHTML = st ? [['💧 Water', st.water], ['🏋 Training', st.training], ['📌 Gigs', st.gigs]].map(([n, v]) => `<span class="streak">${n} <b>${v}</b> day${v === 1 ? '' : 's'}${v >= 7 ? ' 🔥' : ''}</span>`).join('') : '';
     const gl = document.getElementById('glance');
     const due = snap.gigs.dueSoon.filter((g) => g.date && g.date <= snap.today).length, late = snap.gigs.dueSoon.filter((g) => g.overdue).length;
     tile(gl, 0, `${snap.gigs.open} open`, `${due} due today${late ? ` · ${late} late` : ''} · ${snap.gigs.doneToday} done`, late ? 'warn' : 'ok');
@@ -1146,7 +1173,8 @@ async function voiceClip(text) {
   return blob;
 }
 async function pokeSay(level) {
-  if (convo || mode !== 'idle' || pokeBusy) return;          // never talk over a real conversation
+  if (convo || mode !== 'idle' || pokeBusy) return;
+  if (ghost) { const set = POKE_LINES[Math.min(POKE_LINES.length - 1, Math.floor(level / 1.6))]; say.textContent = set[Math.floor(Math.random() * set.length)]; return; }          // never talk over a real conversation
   const set = POKE_LINES[Math.min(POKE_LINES.length - 1, Math.floor(level / 1.6))];
   const line = set[Math.floor(Math.random() * set.length)];
   say.textContent = line;
@@ -1208,12 +1236,50 @@ document.getElementById('makeKey').onclick = async () => {
         <li>Add <b>Speak Text</b> (Contents of URL). Tip: pick a deep voice.</li>
         <li>Say <b>"Hey Siri, Shadow"</b>.</li>
       </ol>
-      <div class="t">Making a new key turns the old one off.</div>`;
+      <div class="t">Making a new key turns the old one off.</div>
+      <div class="h3">Lock-screen widget</div>
+      <ol class="steps"><li>Install <b>Scriptable</b> (free) from the App Store.</li><li>Open <a href="shadow-widget.js" style="color:var(--red)">this script</a>, copy it all, make a new Scriptable script and paste it. Put your key where it says PASTE_YOUR_SHADOW_KEY_HERE.</li><li>Long-press your lock screen → Customize → add a Scriptable widget → pick the script.</li></ol>`;
     document.getElementById('copyKey').onclick = () => navigator.clipboard?.writeText(j.key).then(() => voiceNote('Key copied.')).catch(() => voiceNote('Long-press the key to copy it.'));
   } catch (e) { voiceNote(`Siri key: ${e.message}`); }
 };
 let keyWarned = false;
 function confirmKey() { if (keyWarned) return true; keyWarned = true; voiceNote('Tap again to make a key. Any old Siri key stops working.'); return false; }
+
+// ── Ghost mode: a silent day. He only answers in text (you can still talk to him). ──
+let ghost = (() => { try { return localStorage.getItem('shadow-ghost') === '1'; } catch { return false; } })();
+function showGhost() {
+  const b = document.getElementById('ghostBtn'); b.classList.toggle('on', ghost);
+  document.body.classList.toggle('ghosted', ghost);
+}
+document.getElementById('ghostBtn').onclick = () => {
+  ghost = !ghost; try { localStorage.setItem('shadow-ghost', ghost ? '1' : '0'); } catch { /* fine */ }
+  showGhost(); stopSpeaking();
+  voiceNote(ghost ? 'Ghost mode on: text only, no voice.' : 'Ghost mode off: he talks again.');
+  saveSettings({ shadowGhost: ghost }).catch(() => {});
+};
+showGhost();
+(async () => { try { const st = await getSettings(); if (typeof st.shadowGhost === 'boolean' && st.shadowGhost !== ghost) { ghost = st.shadowGhost; try { localStorage.setItem('shadow-ghost', ghost ? '1' : '0'); } catch { /* fine */ } showGhost(); } } catch { /* signed out */ } })();
+
+// ── Visible memory: see and delete what he knows ──
+async function loadMemory() {
+  const box = document.getElementById('memList');
+  try {
+    const rows = await sdb('GET', 'shadow_memory?select=id,fact,at&order=at.desc&limit=200');
+    box.innerHTML = rows.length ? rows.map((m) => `<div class="memrow"><span>${esc(m.fact)}<div class="t">${when(m.at)}</div></span><button data-forget="${m.id}">Forget</button></div>`).join('')
+      : '<div class="t">Nothing yet. Tell him things about you and he\'ll remember.</div>';
+  } catch (e) { box.innerHTML = `<div class="t">${esc(e.message)}</div>`; }
+}
+document.getElementById('openMemory').onclick = () => { document.getElementById('memoryPanel').hidden = false; loadMemory(); };
+document.getElementById('closeMemory').onclick = () => { document.getElementById('memoryPanel').hidden = true; loadFeed(); };
+document.getElementById('memoryPanel').addEventListener('click', async (e) => {
+  if (e.target.id === 'memoryPanel') { e.target.hidden = true; return; }
+  const b = e.target.closest('button[data-forget]'); if (!b) return;
+  b.disabled = true; try { await sdb('DELETE', `shadow_memory?id=eq.${Number(b.dataset.forget)}`); } catch (err) { voiceNote(err.message); } loadMemory();
+});
+document.getElementById('addMem').addEventListener('submit', async (e) => {
+  e.preventDefault(); const box = document.getElementById('memText'), fact = box.value.trim(); if (!fact) return;
+  try { await sdb('POST', 'shadow_memory', { fact }, 'return=minimal'); box.value = ''; loadMemory(); } catch (err) { voiceNote(err.message); }
+});
 // ── Self-updating: when a new version of Shadow is published, the app reloads itself the next time you open it ──
 (() => {
   const hash = (t) => { let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return h; };
