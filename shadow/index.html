@@ -171,6 +171,8 @@
   .streaks { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
   .streak { font: .75rem var(--mono); border: 1px solid var(--red-dim); padding: 4px 8px; color: var(--text); }
   .streak b { color: var(--cyan); }
+  .cam { display: grid; place-items: center; padding: 0 10px; border: 1px solid var(--red-dim); cursor: pointer; font-size: 1.1rem; }
+  .cal input { font-size: 16px; padding: 9px 10px; background: #0b0710; color: var(--text); border: 1px solid var(--border); width: 100%; }
   .note { text-align: center; font: .7rem var(--mono); color: var(--muted); margin-top: 16px; }
 </style>
 <script>/* apply saved colors before first paint */try{const v=JSON.parse(localStorage.getItem('shadow-theme-vars')||'null');if(v)for(const k in v)document.documentElement.style.setProperty(k,v[k]);}catch(e){}</script>
@@ -196,7 +198,7 @@
       <button class="talk" id="talk">◉ Talk to Shadow</button>
       <button class="brief" id="briefBtn" hidden>▶ Morning briefing</button>
     </div>
-    <form class="typebar" id="typebar"><input id="typed" placeholder="Type to Shadow…" autocomplete="off" enterkeyhint="send"><button type="submit">Send</button></form>
+    <form class="typebar" id="typebar"><label class="cam" title="Show him a photo">📷<input type="file" id="photo" accept="image/*" hidden></label><input id="typed" placeholder="Type to Shadow…" autocomplete="off" enterkeyhint="send"><button type="submit">Send</button></form>
     <div class="vstat" id="vstat"></div>
     <form class="vlogin" id="vlogin" hidden>
       <div>Sign in with your planner login</div>
@@ -226,6 +228,13 @@
     <div class="card wide">
       <h2>Reminders <span>say "remind me to…"</span></h2>
       <div id="reminders"><div class="t">None yet. Try: "remind me to do 100 push-ups every morning".</div></div>
+    </div>
+
+    <div class="card wide cal">
+      <h2>Calendar <span>next 3 days</span></h2>
+      <div id="calList"><div class="t">Link your calendar so he plans around your appointments.</div></div>
+      <form class="frow" id="calForm" style="margin-top:8px"><input id="calUrl" placeholder="Paste your calendar link (iCloud or Google)" autocomplete="off"><button class="primary">Link</button></form>
+      <div class="t" style="margin-top:6px"><b>iPhone/iCloud:</b> Calendar app → Calendars → ⓘ next to a calendar → turn on <b>Public Calendar</b> → Share Link → Copy. <b>Google:</b> Calendar settings → your calendar → <b>Secret address in iCal format</b>.</div>
     </div>
 
     <div class="card wide">
@@ -693,10 +702,10 @@ const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
 const talk = document.getElementById('talk');
 // What Saint said → Shadow's brain on the server (Claude) → spoken answer
 const BYE = /^(bye|later|that.?s all|that.?s it|i.?m done|stop|end( the)? conversation|goodnight|good night)\W*$/i;
-async function ask(text, voice) {
+async function ask(text, voice, image = null) {
   const token = await plannerToken();
   if (!token) { document.getElementById('vlogin').hidden = false; throw new Error('Sign in first'); }
-  const r = await fetch(`${SHADOW_API.replace(/\/$/, '')}/shadow/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ text, voice }) });
+  const r = await fetch(`${SHADOW_API.replace(/\/$/, '')}/shadow/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ text, voice, ...(image ? { image } : {}) }) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || `server ${r.status}`);
   setTimeout(loadFeed, 400);
@@ -863,6 +872,7 @@ async function loadFeed() {
     const r = await fetch(`${SHADOW_API.replace(/\/$/, '')}/shadow/feed`, { headers: { Authorization: `Bearer ${token}` } });
     if (!r.ok) throw new Error(`feed ${r.status}`);
     const f = await r.json(), snap = f.snapshot;
+    lastSnap = snap;
     if (snap.mood) { mood = snap.mood; if (mode === 'idle') setMode('idle'); }
     document.getElementById('briefings').innerHTML = (f.briefings || []).length
       ? f.briefings.map((b) => `<div class="row"><span class="t">${when(b.at)}</span><span><span class="tag ${b.tag === 'REPORT' ? 'tr' : 'tn'}">${b.tag === 'REPORT' ? 'ROAST' : 'INTEL'}</span>${esc(b.text)}</span></div>`).join('')
@@ -879,6 +889,10 @@ async function loadFeed() {
     document.getElementById('reminders').innerHTML = rem.length
       ? rem.map((r) => `<div class="row"><span class="t">${t12(r.time)}</span><span>${esc(r.text)} <span class="t">· ${r.repeat === 'once' ? esc(r.date || 'once') : r.repeat}</span></span></div>`).join('')
       : '<div class="t">None yet. Try: "remind me to do 100 push-ups every morning".</div>';
+    const cal = snap.calendar;
+    document.getElementById('calList').innerHTML = cal === undefined ? '<div class="t">Link your calendar so he plans around your appointments.</div>'
+      : cal === null ? '<div class="t">Couldn\'t read that calendar link. Check it and paste it again.</div>'
+      : cal.length ? cal.map((e) => `<div class="row"><span class="t">${esc(e.when)}</span><span>${esc(e.title)}${e.where ? ` <span class="t">· ${esc(e.where)}</span>` : ''}</span></div>`).join('') : '<div class="t">Nothing on your calendar for the next 3 days.</div>';
     const st = snap.streaks;
     document.getElementById('streaks').innerHTML = st ? [['💧 Water', st.water], ['🏋 Training', st.training], ['📌 Gigs', st.gigs]].map(([n, v]) => `<span class="streak">${n} <b>${v}</b> day${v === 1 ? '' : 's'}${v >= 7 ? ' 🔥' : ''}</span>`).join('') : '';
     const gl = document.getElementById('glance');
@@ -1002,12 +1016,13 @@ document.getElementById('resetColors').onclick = () => applyTheme(DEFAULT_THEME)
 (async () => { try { const st = await getSettings(); if (st.shadowTheme && !sameTheme(st.shadowTheme, theme)) applyTheme(st.shadowTheme, false); } catch { /* signed out */ } })();
 
 // ── Notifications: Shadow's own, separate from the planner's ──
-const DEFAULT_NOTIFY = { approvals: { on: true }, checkIn: { on: true, time: '10:00' }, weekly: { on: true }, research: { on: true }, quiet: { on: true, from: '23:00', to: '07:00' } };
+const DEFAULT_NOTIFY = { approvals: { on: true }, checkIn: { on: true, time: '10:00' }, weekly: { on: true }, research: { on: true }, nudges: { on: true }, quiet: { on: true, from: '23:00', to: '07:00' } };
 const NOTIFY_ROWS = [
   ['approvals', 'New approvals', 'When Shadow suggests a fix or feature that needs your OK'],
   ['checkIn', 'Daily check-in', 'A short rundown in his voice: gigs, water, bots', 'time'],
   ['weekly', 'Weekly roast', 'Sunday 6 PM: your week, reviewed with attitude'],
   ['research', 'Research briefings', 'Every other morning: what he dug up for your business, apps and goals'],
+  ['nudges', 'Random nudges', 'Up to 3 a day, only when there is a reason: drink, eat, morning push-ups, late gigs'],
   ['quiet', 'Quiet hours', 'Nothing from Shadow during these hours', 'range'],
 ];
 let nprefs = null;
@@ -1237,6 +1252,9 @@ document.getElementById('makeKey').onclick = async () => {
         <li>Say <b>"Hey Siri, Shadow"</b>.</li>
       </ol>
       <div class="t">Making a new key turns the old one off.</div>
+      <div class="h3">Shadow's calendar on your iPhone</div>
+      <div class="t">Your gigs and his reminders in the Calendar app: Settings → Calendar → Accounts → Add Account → Other → <b>Add Subscribed Calendar</b>, and paste:</div>
+      <div class="keybox">${esc(url.replace(/\/siri$/, '/calendar.ics').replace(/^https:/, 'webcal:'))}?key=${esc(j.key)}</div>
       <div class="h3">Lock-screen widget</div>
       <ol class="steps"><li>Install <b>Scriptable</b> (free) from the App Store.</li><li>Open <a href="shadow-widget.js" style="color:var(--red)">this script</a>, copy it all, make a new Scriptable script and paste it. Put your key where it says PASTE_YOUR_SHADOW_KEY_HERE.</li><li>Long-press your lock screen → Customize → add a Scriptable widget → pick the script.</li></ol>`;
     document.getElementById('copyKey').onclick = () => navigator.clipboard?.writeText(j.key).then(() => voiceNote('Key copied.')).catch(() => voiceNote('Long-press the key to copy it.'));
@@ -1280,6 +1298,55 @@ document.getElementById('addMem').addEventListener('submit', async (e) => {
   e.preventDefault(); const box = document.getElementById('memText'), fact = box.value.trim(); if (!fact) return;
   try { await sdb('POST', 'shadow_memory', { fact }, 'return=minimal'); box.value = ''; loadMemory(); } catch (err) { voiceNote(err.message); }
 });
+
+// ── Show him a photo: receipts, food, print defects, anything ──
+async function shrinkPhoto(file) {
+  const img = await createImageBitmap(file), k = Math.min(1, 1568 / Math.max(img.width, img.height));
+  const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.85);
+}
+document.getElementById('photo').addEventListener('change', async (e) => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  unlockAudio();
+  const box = document.getElementById('typed'), text = box.value.trim(); box.value = '';
+  setMode('thinking'); say.innerHTML = '<span style="color:var(--muted)">looking at your photo…</span>';
+  try { const image = await shrinkPhoto(f); speak(await ask(text, true, image), false); }
+  catch (err) { voiceNote(`Photo: ${err.message}`); setMode('idle'); }
+});
+
+// ── Calendar link ──
+document.getElementById('calForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const v = document.getElementById('calUrl').value.trim();
+  if (v && !/^(webcal|https?):\/\//i.test(v)) return voiceNote('That doesn\'t look like a calendar link.');
+  try { await saveSettings({ shadowCalendarUrl: v || null }); document.getElementById('calUrl').value = ''; voiceNote(v ? 'Calendar linked.' : 'Calendar unlinked.'); loadFeed(); }
+  catch (err) { voiceNote(err.message); }
+});
+
+// ── He speaks up on his own while the app is open: drink, eat, morning push-ups, late gigs ──
+let lastSnap = null;
+const NUDGE_EXTRA = ["Still here. Still judging.", "You know what you should be doing. I know you know.", "Quiet in here. Suspicious."];
+function nudgeLine() {
+  const s = lastSnap; if (!s) return null;
+  const h = new Date().getHours(), opts = [];
+  const expected = s.water.goal * Math.min(1, Math.max(0, (h - 8) / 13));
+  if (s.water.oz < expected - 16) opts.push(`Drink something. You're at ${s.water.oz} of ${s.water.goal} ounces.`);
+  if (h >= 6 && h < 11 && !s.training.loggedToday) { const r = (s.reminders || []).find((x) => /push|workout|train|gym|pull|sit/i.test(x.text)); opts.push(r ? `${r.text}. Now. Tell me when it's done.` : 'Push-ups. Floor. Now. Tell me when you are done.'); }
+  if (h >= 12 && h < 15 && s.food && !s.food.mealsToday) opts.push("You eat today, or are we running on spite?");
+  if (h >= 18 && h < 21 && s.food && s.food.mealsToday < 2) opts.push('Dinner. Something that isn\'t a snack.');
+  const late = (s.gigs.dueSoon || []).filter((g) => g.overdue); if (late.length) opts.push(`"${late[0].title}" is late. Just saying.`);
+  if (!opts.length && Math.random() < 0.25) opts.push(NUDGE_EXTRA[Math.floor(Math.random() * NUDGE_EXTRA.length)]);
+  return opts.length ? opts[Math.floor(Math.random() * opts.length)] : null;
+}
+(function scheduleNudge() {
+  setTimeout(() => {
+    if (document.visibilityState === 'visible' && mode === 'idle' && !convo && !spin.dragging) {
+      const line = nudgeLine(); if (line) { glitch = 1; speak(line, false); }
+    }
+    scheduleNudge();
+  }, (7 + Math.random() * 11) * 60e3);   // every 7-18 minutes, at random
+})();
 // ── Self-updating: when a new version of Shadow is published, the app reloads itself the next time you open it ──
 (() => {
   const hash = (t) => { let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return h; };
