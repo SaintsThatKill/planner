@@ -195,6 +195,13 @@
   .lib .opts select { width: auto; padding: 6px 8px; }
   .lib .opts label { display: flex; gap: 6px; align-items: center; text-transform: none; letter-spacing: 0; }
   .lib .path { margin-top: 6px; }
+  .pstrip { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; }
+  .pth { width: 64px; height: 64px; padding: 0; flex: none; clip-path: none; background: #111; border: 1px solid var(--border); overflow: hidden; }
+  .pth img { width: 100%; height: 100%; object-fit: cover; } .pth span { font: .6rem var(--mono); color: var(--muted); }
+  .pth.approved { border-color: #3fd28a; } .pth.changes { border-color: var(--cyan); }
+  .pview { position: fixed; inset: 0; z-index: 700; background: rgba(0,0,0,.92); display: flex; flex-direction: column; padding: calc(env(safe-area-inset-top) + 10px) 12px calc(env(safe-area-inset-bottom) + 12px); }
+  .pvtop { display: flex; justify-content: space-between; gap: 8px; align-items: center; font: .8rem var(--mono); color: var(--text); }
+  .pvbig { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; } .pvbig img { max-width: 100%; max-height: 100%; object-fit: contain; }
   .refgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; margin-top: 6px; }
   .ref { position: relative; border: 1px solid var(--border); background: #111; aspect-ratio: 1; overflow: hidden; }
   .ref img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -292,6 +299,11 @@
       </div>
     </section>
     <section id="tab-models" hidden>
+      <div class="card"><h2>Import a Bambu slice · exact numbers</h2>
+        <div class="t">In Bambu Studio, slice the plate, then <b>File › Export › Export plate sliced file</b> (.gcode.3mf) or export the G-code, and drop it here. You get Bambu's exact grams and time, and can save it as a model or match a Library design.</div>
+        <label class="btnlike" style="margin-top:8px">📥 Choose .gcode.3mf / .gcode<input type="file" id="bambuFile" accept=".3mf,.gcode,application/octet-stream" hidden></label>
+        <div id="bambuOut"></div>
+      </div>
       <div class="card"><h2>Add a model</h2>
         <label class="f">STL or OBJ file<input type="file" id="stl" accept=".stl,.obj,model/stl,application/sla,application/octet-stream"></label>
         <canvas id="pv" width="360" height="360"></canvas>
@@ -407,6 +419,6 @@
   requestAnimationFrame(tick); })();
 </script>
 <script src="zip.js?v=1"></script>
-<script src="app.js?v=22"></script>
+<script src="app.js?v=24"></script>
 </body>
 </html>

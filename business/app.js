@@ -476,16 +476,26 @@ $('proofForm').addEventListener('submit', async (e) => {
   finally { btn.disabled = false; btn.textContent = 'Make link & send'; }
 });
 async function loadProofs() {
-  proofs = (await sdb('GET', 'items?collection=eq.proofs&select=id,data,created_at&order=created_at.desc&limit=40')).map((r) => ({ id: r.id, ...r.data, image: undefined, arts: (r.data.arts || []).map(({ thumb, ...x }) => x), hasImage: Boolean(r.data.image), createdAt: r.created_at }));
+  proofs = (await sdb('GET', 'items?collection=eq.proofs&select=id,data,created_at&order=created_at.desc&limit=40')).map((r) => ({ id: r.id, ...r.data, image: undefined, arts: (r.data.arts || []).map(({ thumb, ...x }, i) => (i < 8 ? { ...x, thumb } : x)), hasImage: Boolean(r.data.image), createdAt: r.created_at }));
   const badge = { sent: '<em class="s">WAITING</em>', partial: '<em class="s">IN PROGRESS</em>', approved: '<em class="a">APPROVED</em>', changes: '<em>CHANGES</em>' };
   $('proofList').innerHTML = proofs.length ? proofs.map((p) => {
     const n = p.arts.length, ok = p.arts.filter((x) => x.status === 'approved').length, fix = p.arts.filter((x) => x.status === 'changes');
-    return `<div class="row2"><span><b>${esc(p.title)}</b> ${badge[p.status] || ''}<div class="t">${esc(p.client || '')} · ${p.date || ''}${n > 1 ? ` · ${ok}/${n} approved` : ''}${p.comment && n <= 1 ? ` · "${esc(p.comment)}"` : ''}</div>
+    const strip = n ? `<div class="pstrip">${p.arts.slice(0, 8).map((x, i) => `<button class="pth ${x.status}" data-pv="${p.id}" data-pi="${i}" title="${esc(x.name)}">${x.thumb ? `<img src="${x.thumb}" alt="">` : `<span>${esc((x.name.split('.').pop() || '').toUpperCase())}</span>`}</button>`).join('')}${n > 8 ? `<span class="t">+${n - 8}</span>` : ''}</div>` : '';
+    return `<div class="row2" style="flex-wrap:wrap"><span style="flex:1 1 100%">${strip}</span><span><b>${esc(p.title)}</b> ${badge[p.status] || ''}<div class="t">${esc(p.client || '')} · ${p.date || ''}${n > 1 ? ` · ${ok}/${n} approved` : ''}${p.comment && n <= 1 ? ` · "${esc(p.comment)}"` : ''}</div>
       ${fix.length ? `<div class="t" style="color:var(--cyan)">${fix.slice(0, 6).map((x) => `${esc(x.name)}${x.comment ? `: "${esc(x.comment)}"` : ''}`).join('<br>')}${fix.length > 6 ? `<br>+${fix.length - 6} more` : ''}</div>` : ''}</span>
     <span class="acts"><button data-share="${p.id}">Send</button>${n || p.hasImage ? `<button class="ghost" data-files="${p.id}">⬇ Files</button>` : ''}</span></div>`;
   }).join('') : '<div class="t">Proofs you send show here with the client\'s answers.</div>';
 }
+// Tap a thumbnail to see the full artwork
+async function viewArt(p, i) {
+  const x = p.arts[i]; let src = x.thumb;
+  const box = document.createElement('div'); box.className = 'pview'; box.innerHTML = `<div class="pvtop"><span>${i + 1}/${p.arts.length} · ${esc(x.name)} · ${esc(x.status || 'sent')}${x.comment ? `: "${esc(x.comment)}"` : ''}</span><button>✕</button></div><div class="pvbig"><img alt=""></div>`;
+  document.body.appendChild(box); box.querySelector('img').src = src || '';
+  box.querySelector('button').onclick = () => box.remove(); box.onclick = (e) => { if (e.target === box) box.remove(); };
+  try { const blob = await getFile(x.view || x.file); if (/image/.test(blob.type) || x.view) box.querySelector('img').src = URL.createObjectURL(blob); } catch { /* keep the thumbnail */ }
+}
 $('proofList').addEventListener('click', async (e) => {
+  const pv = e.target.closest('[data-pv]'); if (pv) { const p = proofs.find((x) => x.id === pv.dataset.pv); if (p.hasImage && !p.arts.length) return; return viewArt(p, +pv.dataset.pi); }
   const f = e.target.closest('[data-files]');
   if (f) {
     const p = proofs.find((x) => x.id === f.dataset.files); f.disabled = true;
@@ -572,6 +582,88 @@ $('ideaList').addEventListener('click', async (e) => {
   if (m) (navigator.clipboard?.writeText(idea.meshy || idea.name) || Promise.reject()).then(() => note('Meshy prompt copied. Paste it in Meshy.')).catch(() => note(idea.meshy));
   if (g) { await addItem('tasks', { title: `Model the ${idea.name}`, category: 'Business', date: today(), estimateMin: 60, elapsedMs: 0, runningSince: null, done: false }); note('Added to your planner gigs.'); }
   if (f) { if (!f.dataset.sure) { f.dataset.sure = '1'; f.textContent = 'Tap again to delete'; return; } await forgetIdeas([idea]); }
+});
+
+// ── Bambu slice import: read the exact grams/time Bambu Studio wrote into a sliced file ──
+async function unzipEntries(buf) {   // tiny ZIP reader (stored + deflate) for .3mf files
+  const u8 = new Uint8Array(buf), dv = new DataView(buf); let e = u8.length - 22;
+  while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--; if (e < 0) throw new Error('Not a zip/3mf file');
+  const count = dv.getUint16(e + 10, true); let p = dv.getUint32(e + 16, true); const out = {};
+  for (let i = 0; i < count; i++) {
+    const method = dv.getUint16(p + 10, true), size = dv.getUint32(p + 20, true), nlen = dv.getUint16(p + 28, true), xlen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true), off = dv.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(u8.subarray(p + 46, p + 46 + nlen)); p += 46 + nlen + xlen + clen;
+    out[name] = async () => {
+      const lnlen = dv.getUint16(off + 26, true), lxlen = dv.getUint16(off + 28, true), data = u8.subarray(off + 30 + lnlen + lxlen, off + 30 + lnlen + lxlen + size);
+      if (method === 0) return new TextDecoder().decode(data);
+      const ds = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+      return new Response(ds).text();
+    };
+  }
+  return out;
+}
+const secOf = (s) => { let t = 0; for (const [, n, u] of String(s).matchAll(/(\d+(?:\.\d+)?)\s*([dhms])/g)) t += n * { d: 86400, h: 3600, m: 60, s: 1 }[u]; return t; };
+function fromGcodeHeader(txt) {   // Bambu/Orca G-code header comments
+  const head = txt.slice(0, 60000), tail = txt.slice(-60000), all = head + '\n' + tail;
+  const g = all.match(/total filament weight \[g\]\s*[:=]\s*([\d.,]+)/i), tt = all.match(/total estimated time:\s*([^;\n]+)/i) || all.match(/estimated printing time[^=:]*[=:]\s*([^;\n]+)/i), mt = all.match(/model printing time:\s*([^;\n]+)/i);
+  return { grams: g ? g[1].split(',').reduce((s, x) => s + Number(x || 0), 0) : null, seconds: tt ? secOf(tt[1]) : null, modelSeconds: mt ? secOf(mt[1]) : null, objects: [] };
+}
+async function readBambu(file) {
+  if (/\.gcode$/i.test(file.name)) return [fromGcodeHeader(await file.text())];
+  const z = await unzipEntries(await file.arrayBuffer()), plates = [];
+  if (z['Metadata/slice_info.config']) {
+    const doc = new DOMParser().parseFromString(await z['Metadata/slice_info.config'](), 'text/xml');
+    for (const pl of doc.querySelectorAll('plate')) {
+      const meta = (k) => pl.querySelector(`metadata[key="${k}"]`)?.getAttribute('value');
+      const objs = [...pl.querySelectorAll('object')].map((o) => o.getAttribute('name')).filter(Boolean);
+      const fil = [...pl.querySelectorAll('filament')].map((f) => ({ type: f.getAttribute('type'), color: f.getAttribute('color'), g: Number(f.getAttribute('used_g') || 0) }));
+      plates.push({ index: meta('index'), seconds: Number(meta('prediction') || 0), grams: Number(meta('weight') || 0) || fil.reduce((s, f) => s + f.g, 0), objects: objs, filament: fil, supports: meta('support_used') === 'true' });
+    }
+  }
+  if (!plates.length) {   // fall back to the G-code inside
+    for (const k of Object.keys(z).filter((k) => /plate_\d+\.gcode$/.test(k))) plates.push({ ...fromGcodeHeader(await z[k]()), index: k.match(/plate_(\d+)/)[1] });
+  }
+  if (!plates.length || !plates.some((p) => p.grams || p.seconds)) throw new Error('No slice results in this file. Slice the plate in Bambu Studio first, then export the plate sliced file (.gcode.3mf).');
+  return plates;
+}
+let bambuPlates = [];
+function libGuess(objs) {   // which Library design these objects belong to
+  if (!LIB || !objs.length) return null;
+  const want = objs.map((o) => o.toLowerCase().replace(/\.(stl|obj|3mf|step)$/g, ''));
+  let best = null, bestN = 0;
+  for (const d of LIB.designs) { const n = d.parts.filter((p) => want.includes(p.name.toLowerCase()) || want.includes(p.file.toLowerCase().replace(/\.(stl|obj)(\.stl)?$/g, ''))).length; if (n > bestN) { best = d; bestN = n; } }
+  return best;
+}
+$('bambuFile').addEventListener('change', async (e) => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  $('bambuOut').innerHTML = '<div class="t">Reading Bambu\'s numbers…</div>';
+  try {
+    bambuPlates = await readBambu(f);
+    $('bambuOut').innerHTML = bambuPlates.map((p, i) => {
+      const d = libGuess(p.objects), h = (p.seconds || 0) / 3600;
+      return `<div class="row2" style="flex-wrap:wrap"><span><b>Plate ${esc(p.index || i + 1)}: ${p.grams ? `${p.grams.toFixed(2)} g` : '? g'} · ${p.seconds ? hm(h) : '?'}</b>
+        <div class="t">${p.objects.length ? esc(p.objects.join(', ')) : esc(f.name)}${p.filament?.length ? ` · ${esc(p.filament.map((x) => `${x.type || ''} ${x.g ? x.g.toFixed(1) + ' g' : ''}`).join(', '))}` : ''}${p.grams && p.seconds ? ` · ${money(printCost(p.grams, h, p.filament?.[0]?.type || 'PLA').total)} to print` : ''}</div>
+        ${d ? `<div class="t">Looks like Library › ${esc(d.name)}</div>` : ''}</span>
+        <span class="acts"><button data-bsave="${i}">Save as model</button>${d ? `<button class="ghost" data-bmatch="${i}" data-did="${d.id}">Match ${esc(d.name)}</button>` : ''}</span></div>`;
+    }).join('') + '<div class="t">Grams include supports if the plate has them. Time is Bambu\'s total (prep + timelapse included).</div>';
+  } catch (err) { $('bambuOut').innerHTML = `<div class="t" style="color:var(--cyan)">${esc(err.message)}</div>`; }
+});
+$('bambuOut').addEventListener('click', async (e) => {
+  const s = e.target.closest('[data-bsave]'), m = e.target.closest('[data-bmatch]'); if (!s && !m) return;
+  const p = bambuPlates[+(s || m).dataset[s ? 'bsave' : 'bmatch']], h = (p.seconds || 0) / 3600, mat = p.filament?.[0]?.type || 'PLA';
+  if (s) {
+    const name = prompt('Name for this model', (p.objects[0] || 'Model').replace(/\.(stl|obj|3mf)$/i, '')); if (!name) return;
+    await addItem('models', { name, grams: +p.grams.toFixed(2), hours: +h.toFixed(3), costEach: +printCost(p.grams, h, mat).total.toFixed(2), material: mat, timeBy: 'bambu', gramsBy: 'bambu', perPlate: 1, file: p.objects.join(' + '), supports: p.supports ? 'yes' : 'none' });
+    s.textContent = 'Saved ✓'; await loadModels(); renderQuoteModels(); return;
+  }
+  const d = LIB.designs.find((x) => x.id === m.dataset.did);
+  const want = p.objects.map((o) => o.toLowerCase().replace(/\.(stl|obj|3mf|step)$/g, ''));
+  const parts = d.parts.filter((q) => want.includes(q.name.toLowerCase()) || want.includes(q.file.toLowerCase().replace(/\.(stl|obj)(\.stl)?$/g, '')));
+  const use = parts.length ? parts : d.parts.slice(0, 1);
+  const lay = use.map((q) => q.layers || Math.round(q.size[2] / 0.2));
+  const rawG = use.reduce((t, q) => t + (p.supports ? q.slim.g : q.est['20'].g), 0);
+  const rawH = Math.max(0.05, use.reduce((t, q) => t + (p.supports ? q.slim.min : q.est['20'].min), 0) / 60 - ((use.length - 1) * A1.prepMin) / 60 - ((lay.reduce((t, x) => t + x, 0) - Math.max(...lay)) * A1.lapseS) / 3600);
+  await saveSettings({ bizLibMatch: { ...(settings.bizLibMatch || {}), [d.id]: { g: +p.grams.toFixed(2), h, rawG, rawH, at: today(), from: 'bambu file' } } });
+  m.textContent = 'Matched ✓';
 });
 
 // ── My STL library: every design from the SPS STL folder, pre-sliced for the Bambu A1 ──

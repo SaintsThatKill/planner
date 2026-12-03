@@ -168,6 +168,18 @@
   .bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between; margin: 8px 0; }
   .prog { font: .8rem var(--mono); color: var(--muted); }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; margin-top: 10px; }
+  .grid.one { grid-template-columns: 1fr; }
+  .grid { grid-template-columns: 1fr !important; }
+  @media (min-width: 700px) { .grid:not(.one) { grid-template-columns: 1fr 1fr !important; } }
+  .card2 { border: 1px solid var(--border); background: rgba(var(--panel-rgb), .9); display: flex; flex-direction: column; }
+  .card2.approved { border-color: #3fd28a; } .card2.changes { border-color: var(--cyan); }
+  .card2 .pic { padding: 0; border: 0; background: #0b0b0b; clip-path: none; display: block; width: 100%; cursor: zoom-in; }
+  .card2 .pic img { width: 100%; max-height: 72vh; object-fit: contain; display: block; }
+  .card2 .ext { display: flex; flex-direction: column; align-items: center; justify-content: center; aspect-ratio: 4/3; font: 700 1.6rem var(--mono); color: var(--muted); }
+  .card2 .ext small { font: .7rem var(--mono); margin-top: 6px; }
+  .card2 .meta { padding: 8px 10px 4px; } .card2 .nm { font: .85rem var(--mono); color: var(--text); overflow-wrap: anywhere; }
+  .card2 .st { font: .75rem var(--mono); color: var(--muted); } .card2.approved .st { color: #3fd28a; } .card2.changes .st { color: var(--cyan); }
+  .card2 .row { display: flex; gap: 8px; padding: 6px 10px 10px; } .card2 .row button { flex: 1; padding: 11px; }
   .tile { border: 1px solid var(--border); background: rgba(var(--panel-rgb), .9); padding: 0; text-align: left; clip-path: none; cursor: pointer; display: flex; flex-direction: column; }
   .tile .im { aspect-ratio: 1; background: #111 center/contain no-repeat; display: flex; align-items: center; justify-content: center; font: 700 1.2rem var(--mono); color: var(--muted); }
   .tile .nm { font: .78rem var(--mono); padding: 6px 7px 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); text-transform: none; letter-spacing: 0; }
@@ -190,7 +202,7 @@
     <div class="t" id="who"></div>
     <div id="notes" style="margin:6px 0"></div>
     <div class="bar"><span class="prog" id="prog"></span><button id="dlAll">⬇ Download all</button></div>
-    <div class="t">Tap any artwork to see it full size, approve it on its own, or ask for changes.</div>
+    <div class="t">Approve each piece or ask for changes right under it. Tap a picture to see it full size.</div>
     <div class="grid" id="grid"></div>
     <div id="act">
       <textarea id="cmt" rows="2" placeholder="Note for us (optional)"></textarea>
@@ -219,7 +231,14 @@ const LABEL = { sent: 'waiting', approved: '✓ approved', changes: '✏ changes
 function render() {
   const arts = P.arts, ok = arts.filter((a) => a.status === 'approved').length, ch = arts.filter((a) => a.status === 'changes').length;
   $('prog').textContent = `${arts.length} artwork${arts.length === 1 ? '' : 's'} · ${ok} approved${ch ? ` · ${ch} need changes` : ''}`;
-  $('grid').innerHTML = arts.map((a, i) => `<button class="tile ${a.status}" data-i="${i}"><div class="im" style="${a.thumb ? `background-image:url('${a.thumb}')` : ''}">${a.thumb ? '' : esc((a.name.split('.').pop() || 'file').toUpperCase())}</div><div class="nm">${esc(a.name)}</div><div class="st">${LABEL[a.status] || a.status}</div></button>`).join('');
+  // Every artwork shows right away as a big preview; tap the picture to see it full size
+  $('grid').classList.toggle('one', arts.length === 1);
+  $('grid').innerHTML = arts.map((a, i) => {
+    const pic = a.view || a.thumb, isPdf = /pdf/i.test(a.type || '') || /\.pdf$/i.test(a.name);
+    return `<div class="card2 ${a.status}"><button class="pic" data-i="${i}" aria-label="See ${esc(a.name)} full size">${pic ? `<img src="${pic}" alt="${esc(a.name)}" loading="${i < 4 ? 'eager' : 'lazy'}">` : `<span class="ext">${isPdf ? 'PDF' : esc((a.name.split('.').pop() || 'file').toUpperCase())}<small>tap to open</small></span>`}</button>
+      <div class="meta"><div class="nm">${arts.length > 1 ? `${i + 1}. ` : ''}${esc(a.name)}</div><div class="st">${LABEL[a.status] || a.status}${a.status === 'changes' && a.comment ? `: "${esc(a.comment)}"` : ''}</div></div>
+      ${a.status === 'approved' ? '' : `<div class="row"><button class="primary" data-ok="${i}">Approve</button><button data-chg="${i}">Request changes</button></div>`}</div>`;
+  }).join('');
   const open = arts.filter((a) => a.status !== 'approved').length;
   $('act').hidden = !open; $('okAll').textContent = arts.length === 1 ? 'Approve' : `Approve all remaining (${open})`;
   $('done').hidden = open > 0; $('done').textContent = 'All approved. We\'re printing it.';
@@ -236,7 +255,11 @@ function show(i) {
   $('lbDl').hidden = !a.file; $('lbDl').onclick = (e) => { e.preventDefault(); download([a]); };
   $('lb').hidden = false; document.body.style.overflow = 'hidden';
 }
-$('grid').addEventListener('click', (e) => { const t = e.target.closest('[data-i]'); if (t) show(Number(t.dataset.i)); });
+$('grid').addEventListener('click', async (e) => {
+  const t = e.target.closest('[data-i]'); if (t) return show(Number(t.dataset.i));
+  const ok = e.target.closest('[data-ok]'); if (ok) { ok.disabled = true; await send('approve', P.arts[+ok.dataset.ok].id, ''); return; }
+  const ch = e.target.closest('[data-chg]'); if (ch) { show(+ch.dataset.chg); setTimeout(() => $('lbCmt').focus(), 50); }
+});
 $('lbClose').onclick = () => { $('lb').hidden = true; document.body.style.overflow = ''; };
 $('lbPrev').onclick = () => show(cur - 1); $('lbNext').onclick = () => show(cur + 1);
 async function send(action, art, comment) {
