@@ -484,14 +484,56 @@ async function loadProofs() {
     const strip = n ? `<div class="pstrip">${p.arts.slice(0, 8).map((x, i) => `<button class="pth ${x.status}" data-pv="${p.id}" data-pi="${i}" title="${esc(x.name)}">${x.thumb ? `<img src="${x.thumb}" alt="">` : `<span>${esc((x.name.split('.').pop() || '').toUpperCase())}</span>`}</button>`).join('')}${n > 8 ? `<span class="t">+${n - 8}</span>` : ''}</div>` : '';
     return `<div class="row2" style="flex-wrap:wrap"><span style="flex:1 1 100%">${strip}</span><span><b>${esc(p.title)}</b> ${badge[p.status] || ''}<div class="t">${esc(p.client || '')} · ${p.date || ''}${n > 1 ? ` · ${ok}/${n} approved` : ''}${p.comment && n <= 1 ? ` · "${esc(p.comment)}"` : ''}</div>
       ${fix.length ? `<div class="t" style="color:var(--cyan)">${fix.slice(0, 6).map((x) => `${esc(x.name)}${x.comment ? `: "${esc(x.comment)}"` : ''}`).join('<br>')}${fix.length > 6 ? `<br>+${fix.length - 6} more` : ''}</div>` : ''}</span>
-    <span class="acts"><button data-share="${p.id}">Send</button><button class="ghost" data-pdel="${p.id}" title="Delete this proof and its files">🗑</button>${n || p.hasImage ? `<button class="ghost" data-files="${p.id}">⬇ Files</button>` : ''}</span></div>`;
+    <span class="acts"><button data-chat="${p.id}">💬 ${(p.thread || []).length || ''}${p.unread ? ' <b class="newdot">NEW</b>' : ''}</button><button data-share="${p.id}">Send</button><button class="ghost" data-pdel="${p.id}" title="Delete this proof and its files">🗑</button>${n || p.hasImage ? `<button class="ghost" data-files="${p.id}">⬇ Files</button>` : ''}</span></div>`;
   }).join('') : '<div class="t">Proofs you send show here with the client\'s answers.</div>';
+  if (openChat) { const p = proofs.find((x) => x.id === openChat); if (p) showChat(p); }
+}
+// ── Write back to the client about their change requests ──
+let openChat = null;
+const when = (t) => { try { return new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch { return ''; } };
+function showChat(p) {
+  document.querySelectorAll('.pchat').forEach((x) => x.remove());
+  const row = $('proofList').querySelector(`[data-chat="${p.id}"]`)?.closest('.row2'); if (!row) return;
+  openChat = p.id;
+  const t = p.thread || [];
+  const box = document.createElement('div'); box.className = 'pchat';
+  box.innerHTML = `<div class="msgs">${t.length ? t.map((m) => `<div class="msg ${m.from === 'studio' ? 'studio' : 'client'}"><small>${m.from === 'studio' ? 'You' : esc(p.client || 'Client')}${m.art ? ` · ${esc(m.art)}` : ''}${m.kind === 'changes' ? ' · change request' : ''} · ${when(m.at)}</small>${esc(m.text)}</div>`).join('') : '<div class="t">No messages yet. Ask them anything about their changes.</div>'}</div>
+    ${p.arts.length > 1 ? `<select class="pcArt"><option value="">About the whole proof</option>${p.arts.map((x) => `<option>${esc(x.name)}</option>`).join('')}</select>` : ''}
+    <textarea rows="2" class="pcTxt" placeholder="e.g. Do you want the logo bigger or just moved up?"></textarea>
+    <div class="row3"><button class="primary pcSend">Send reply</button><button class="ghost pcClose">Close</button></div>
+    <div class="t pcSt"></div>`;
+  row.appendChild(box);
+  const m = box.querySelector('.msgs'); m.scrollTop = m.scrollHeight;
+  if (p.unread) { patchItem(p.id, { unread: 0 }).catch(() => {}); p.unread = 0; }
+  box.querySelector('.pcClose').onclick = () => { openChat = null; box.remove(); };
+  box.querySelector('.pcSend').onclick = async (e) => {
+    const btn = e.target, txt = box.querySelector('.pcTxt'), text = txt.value.trim(), st = box.querySelector('.pcSt');
+    if (btn.dataset.tell) {   // second tap: text them the link so they see the reply
+      const msg = `Hey${p.client ? ` ${p.client}` : ''}, I answered you on your proof: "${btn.dataset.tell}"\n${proofLink(p)}`;
+      if (navigator.share) navigator.share({ text: msg }).catch(() => {}); else (navigator.clipboard?.writeText(msg) || Promise.reject()).then(() => { st.textContent = 'Message copied. Paste it in your DM.'; }).catch(() => { st.textContent = msg; });
+      return;
+    }
+    if (!text) { txt.focus(); return; }
+    btn.disabled = true; st.textContent = 'Sending…';
+    try {
+      const fresh = (await sdb('GET', `items?id=eq.${p.id}&select=data`))[0]?.data || {};
+      const art = box.querySelector('.pcArt')?.value || '';
+      const thread = [...(fresh.thread || []), { from: 'studio', text, art, at: new Date().toISOString() }].slice(-200);
+      await patchItem(p.id, { thread, unread: 0 });
+      p.thread = thread; txt.value = '';
+      showChat(p);
+      const b2 = $('proofList').querySelector('.pchat .pcSend');
+      b2.dataset.tell = text.slice(0, 160); b2.textContent = '📲 Let them know';
+      $('proofList').querySelector('.pchat .pcSt').textContent = 'Saved on their proof page. Tap "Let them know" to text or DM them the link.';
+    } catch (err) { st.textContent = `Didn't send: ${err.message}`; btn.disabled = false; }
+  };
 }
 // Tap a thumbnail to see the full artwork
 async function viewArt(p, i) {
   const x = p.arts[i]; let src = x.thumb;
   const box = document.createElement('div'); box.className = 'pview'; box.innerHTML = `<div class="pvtop"><span>${i + 1}/${p.arts.length} · ${esc(x.name)} · ${esc(x.status || 'sent')}${x.comment ? `: "${esc(x.comment)}"` : ''}</span><button>✕</button></div><div class="pvbig"><img alt=""></div>`;
   document.body.appendChild(box); box.querySelector('img').src = src || '';
+  makeZoom(box.querySelector('.pvbig'), box.querySelector('img'));
   box.querySelector('button').onclick = () => box.remove(); box.onclick = (e) => { if (e.target === box) box.remove(); };
   try { const blob = await getFile(x.view || x.file); if (/image/.test(blob.type) || x.view) box.querySelector('img').src = URL.createObjectURL(blob); } catch { /* keep the thumbnail */ }
 }
@@ -500,6 +542,9 @@ async function dropFiles(paths) {   // remove files from your private storage
   await fetch(`${SB}/storage/v1/object/studio`, { method: 'DELETE', headers: { apikey: SB_KEY, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: paths }) }).catch(() => {});
 }
 $('proofList').addEventListener('click', async (e) => {
+  const ch = e.target.closest('[data-chat]');
+  if (ch) { const p = proofs.find((x) => x.id === ch.dataset.chat); if (openChat === p.id) { openChat = null; document.querySelectorAll('.pchat').forEach((x) => x.remove()); } else showChat(p); return; }
+  if (e.target.closest('.pchat')) return;
   const del = e.target.closest('[data-pdel]');
   if (del) {
     if (!del.dataset.sure) { del.dataset.sure = '1'; del.textContent = 'Tap again'; return; }

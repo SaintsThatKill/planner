@@ -197,6 +197,17 @@
   .lb .nav { display: flex; gap: 8px; } .lb .nav button { flex: 1; }
   a.dl { color: var(--red); font: .8rem var(--mono); }
   .done { text-align: center; font: 700 1.3rem var(--body); letter-spacing: .1em; color: var(--red); padding: 14px 0; }
+  .zbox { position: relative; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+  .zimg { transform-origin: center center; will-change: transform; -webkit-user-drag: none; }
+  .zbox.zoomed { cursor: grab; }
+  .zctl { position: absolute; right: 8px; bottom: 8px; display: flex; gap: 4px; align-items: center; background: rgba(0,0,0,.65); padding: 4px; border: 1px solid var(--border); z-index: 2; }
+  .zctl button { min-width: 42px; min-height: 42px; padding: 0 8px; font-size: 1.15rem; flex: none; }
+  .zctl .zpct { font: .75rem var(--mono); min-width: 44px; text-align: center; color: var(--text); }
+  .msgs { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; max-height: 50vh; overflow-y: auto; }
+  .msg { max-width: 85%; padding: 8px 10px; border: 1px solid var(--border); font-size: .9rem; overflow-wrap: anywhere; white-space: pre-wrap; }
+  .msg.client { align-self: flex-end; background: rgba(var(--panel-rgb), .95); }
+  .msg.studio { align-self: flex-start; border-color: var(--red); background: rgba(255, 0, 60, .08); }
+  .msg small { display: block; font: .68rem var(--mono); color: var(--muted); margin-bottom: 3px; }
 </style></head>
 <body><div class="wrap">
   <div class="top"><h1 class="glitch" data-text="Saints Print Studio"><span class="flowtext">Saints Print Studio</span></h1></div>
@@ -212,7 +223,14 @@
     </div>
     <div class="done" id="done" hidden></div>
   </div>
-  <div class="note">Questions? Message us on Instagram @saintsprintstudio</div>
+  <div class="card" id="chat" style="margin-top:12px"><h2>Messages</h2>
+    <div class="t">Questions or more details about a change? Write us here. We'll answer on this page.</div>
+    <div class="msgs" id="msgs"></div>
+    <textarea id="msgTxt" rows="2" placeholder="Write a message"></textarea>
+    <div class="btns"><button class="primary" id="msgSend">Send message</button></div>
+    <div class="t" id="msgSt"></div>
+  </div>
+  <div class="note">You can also message us on Instagram @saintsprintstudio</div>
 </div>
 <div class="lb" id="lb" hidden>
   <div class="top2"><span id="lbName"></span><button id="lbClose">✕</button></div>
@@ -223,6 +241,7 @@
   <div class="nav" style="margin-top:8px"><button id="lbPrev">‹ Prev</button><a class="dl" id="lbDl" href="#" style="align-self:center;padding:0 10px">⬇ Download</a><button id="lbNext">Next ›</button></div>
 </div>
 <script src="zip.js?v=1"></script>
+<script src="zoom.js?v=1"></script>
 <script>
 const q = new URLSearchParams(location.search), API = 'https://the-net-production-5ad6b4b8.up.railway.app';
 const url = `${API}/proof/${encodeURIComponent(q.get('id') || '')}?t=${encodeURIComponent(q.get('t') || '')}`;
@@ -251,6 +270,8 @@ function show(i) {
   $('lbName').textContent = `${cur + 1}/${P.arts.length} · ${a.name}`;
   const isPdf = /pdf/i.test(a.type || '') || /\.pdf$/i.test(a.name);
   $('lbBig').innerHTML = isPdf && a.file ? `<iframe src="${a.file}"></iframe>` : `<img src="${a.view || a.thumb || ''}" alt="">`;
+  $('lbBig').classList.remove('zbox', 'zoomed');
+  const im = $('lbBig').querySelector('img'); if (im) makeZoom($('lbBig'), im);
   $('lbState').textContent = a.status === 'approved' ? 'Approved' : a.status === 'changes' ? `Changes asked${a.comment ? `: "${a.comment}"` : ''}` : '';
   $('lbCmt').value = ''; $('lbOk').hidden = a.status === 'approved'; $('lbChg').hidden = a.status === 'approved';
   $('lbCmt').hidden = a.status === 'approved';
@@ -268,8 +289,30 @@ async function send(action, art, comment) {
   const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, art, comment }) }).then((x) => x.json()).catch(() => ({}));
   if (!r.arts) { alert('Something went wrong. Try again.'); return false; }
   for (const s of r.arts) { const a = P.arts.find((x) => x.id === s.id); if (a) { a.status = s.status; if (art === s.id || !art) a.comment = comment; } }
+  if (r.thread) { P.thread = r.thread; renderMsgs(); }
   render(); return true;
 }
+// ── Messages back and forth about the proof ──
+const when = (t) => { try { return new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch { return ''; } };
+function renderMsgs() {
+  const t = P.thread || [], box = $('msgs');
+  box.innerHTML = t.length ? t.map((m) => `<div class="msg ${m.from}"><small>${m.from === 'studio' ? 'Saints Print Studio' : 'You'}${m.art ? ` · ${esc(m.art)}` : ''} · ${when(m.at)}</small>${esc(m.text)}</div>`).join('') : '<div class="t">No messages yet.</div>';
+  box.scrollTop = box.scrollHeight;
+}
+$('msgSend').onclick = async () => {
+  const text = $('msgTxt').value.trim(); if (!text) { $('msgTxt').focus(); return; }
+  $('msgSend').disabled = true; $('msgSt').textContent = 'Sending…';
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'message', text }) }).then((x) => x.json()).catch(() => ({}));
+  $('msgSend').disabled = false;
+  if (!r.thread) { $('msgSt').textContent = 'Didn\'t send. Try again.'; return; }
+  P.thread = r.thread; $('msgTxt').value = ''; $('msgSt').textContent = 'Sent. We\'ll reply here.'; renderMsgs();
+};
+// check for new replies while the page is open
+setInterval(async () => {
+  if (!P || document.hidden) return;
+  const r = await fetch(`${url}&only=thread`).then((x) => x.json()).catch(() => null);
+  if (r?.thread && r.thread.length !== (P.thread || []).length) { P.thread = r.thread; renderMsgs(); }
+}, 20000);
 $('lbOk').onclick = async () => { $('lbOk').disabled = true; if (await send('approve', P.arts[cur].id, $('lbCmt').value)) { const nx = P.arts.findIndex((a, i) => i > cur && a.status !== 'approved'); nx >= 0 ? show(nx) : $('lbClose').onclick(); } $('lbOk').disabled = false; };
 $('lbChg').onclick = async () => { if (!$('lbCmt').value.trim()) { $('lbCmt').focus(); $('lbCmt').placeholder = 'Tell us what to change'; return; } $('lbChg').disabled = true; if (await send('changes', P.arts[cur].id, $('lbCmt').value)) show(cur); $('lbChg').disabled = false; };
 $('okAll').onclick = async () => { $('okAll').disabled = true; await send('approve', null, $('cmt').value); $('okAll').disabled = false; };
@@ -286,8 +329,8 @@ async function download(list) {
 }
 $('dlAll').onclick = () => download(P.arts);
 fetch(url).then((r) => r.json()).then((p) => {
-  if (p.error) { $('ttl').textContent = 'Proof not found'; $('act').hidden = true; $('dlAll').hidden = true; return; }
+  if (p.error) { $('ttl').textContent = 'Proof not found'; $('act').hidden = true; $('dlAll').hidden = true; $('chat').hidden = true; return; }
   P = p; $('ttl').textContent = p.title || 'Proof'; $('who').textContent = p.client ? `For ${p.client}` : ''; $('notes').textContent = p.notes || '';
-  render();
+  render(); renderMsgs();
 }).catch(() => { $('ttl').textContent = 'Could not load the proof'; });
 </script></body></html>
