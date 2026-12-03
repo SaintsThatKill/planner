@@ -937,6 +937,21 @@ document.getElementById('alertsPanel').addEventListener('click', (e) => { if (e.
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
+
+// ── Self-updating: when a new version of Shadow is published, the app reloads itself the next time you open it ──
+(() => {
+  const hash = (t) => { let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return h; };
+  const latest = () => fetch(`./?check=${Date.now()}`, { cache: 'no-store' }).then((r) => (r.ok ? r.text() : null)).then((t) => (t ? hash(t) : null)).catch(() => null);
+  let mine = null;
+  latest().then((h) => { mine = h; });
+  const check = async () => {
+    if (mine === null || convo || mode !== 'idle') return;
+    const now = await latest();
+    if (now !== null && now !== mine) { voiceNote('Updating Shadow…'); setTimeout(() => location.reload(), 400); }
+  };
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+  setInterval(check, 5 * 60e3);
+})();
 </script>
 </body>
 </html>
