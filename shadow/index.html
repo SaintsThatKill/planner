@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<meta name="theme-color" content="#020203" />
+<meta name="theme-color" content="#030202" />
 <title>Shadow</title>
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="apple-touch-icon" href="icon-180-v2.png?v=2" />
@@ -16,10 +16,10 @@
 <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet" />
 <style>
   :root {
-    --bg: #020203; --bg-glow: #08181c; --bg-mid: #040809; --border: #163840; --red-dim: #1d6a75; --red-2: #2fd6e6; --surface-2: #081214;
-    --text: #ecf4f5; --muted: #84a2a8; --ink: #021316; --ink-muted: #0e4750;
-    --red: #5ef2ff; --cyan: #ff3a46; --yellow: #ff2bd6; --violet: #b14bff; --red-glow: rgba(94, 242, 255, 0.35);
-    --red-rgb: 94, 242, 255; --cyan-rgb: 255, 58, 70; --yellow-rgb: 255, 43, 214; --panel-rgb: 8, 5, 10; --panel-hi-rgb: 18, 10, 22;
+    --bg: #030202; --bg-glow: #1c0f0d; --bg-mid: #090505; --border: #46302b; --red-dim: #7d5048; --red-2: #d98f80; --surface-2: #140c0b;
+    --text: #f6ecea; --muted: #a8908b; --ink: #1a0b09; --ink-muted: #5a3530; --red-hi: #ffe3da;
+    --red: #e8a598; --cyan: #ff3a46; --yellow: #ff2bd6; --violet: #b14bff; --red-glow: rgba(232, 165, 152, 0.35);
+    --red-rgb: 232, 165, 152; --cyan-rgb: 255, 58, 70; --yellow-rgb: 255, 43, 214; --panel-rgb: 8, 5, 10; --panel-hi-rgb: 18, 10, 22;
     --shade-rgb: 0, 0, 0; --yellow-text: var(--yellow);
     --mono: 'Share Tech Mono', ui-monospace, monospace; --body: 'Rajdhani', system-ui, sans-serif;
   }
@@ -48,11 +48,11 @@
   .boot-logo { width: 112px; height: 112px; border-radius: 24px; box-shadow: 0 0 28px rgba(var(--yellow-rgb), .35), 0 0 60px var(--red-glow); animation: boot-pulse 1.6s ease-in-out infinite; }
   @keyframes boot-pulse { 50% { box-shadow: 0 0 40px rgba(var(--yellow-rgb), .55), 0 0 90px rgba(var(--red-rgb), .5); } }
   @keyframes flow { from { background-position: 0% 50%; } to { background-position: 200% 50%; } }
-  .flow { background-image: linear-gradient(90deg, var(--red) 0%, var(--cyan) 25%, var(--red) 50%, var(--cyan) 75%, var(--red) 100%); background-size: 200% 100%; animation: flow 7s linear infinite; }
-  .flowtext { background-image: linear-gradient(90deg, var(--red) 0%, var(--cyan) 25%, var(--red) 50%, var(--cyan) 75%, var(--red) 100%); background-size: 200% 100%; animation: flow 7s linear infinite; -webkit-background-clip: text; background-clip: text; color: transparent !important; -webkit-text-fill-color: transparent; }
+  .flow { background-image: linear-gradient(90deg, var(--cyan) 0%, var(--red) 15%, var(--red-hi) 25%, var(--red) 35%, var(--cyan) 50%, var(--red) 65%, var(--red-hi) 75%, var(--red) 85%, var(--cyan) 100%); background-size: 200% 100%; animation: flow 7s linear infinite; }
+  .flowtext { background-image: linear-gradient(90deg, var(--cyan) 0%, var(--red) 15%, var(--red-hi) 25%, var(--red) 35%, var(--cyan) 50%, var(--red) 65%, var(--red-hi) 75%, var(--red) 85%, var(--cyan) 100%); background-size: 200% 100%; animation: flow 7s linear infinite; -webkit-background-clip: text; background-clip: text; color: transparent !important; -webkit-text-fill-color: transparent; }
   .boot-title { font: 700 1.25rem var(--body); text-transform: uppercase; letter-spacing: .18em; text-align: center; filter: drop-shadow(0 0 10px var(--red-glow)); }
   .boot-bar { width: min(300px, 80vw); height: 6px; border: 1px solid var(--red-dim); background: rgba(0,0,0,.5); }
-  .boot-bar > div { height: 100%; width: 4%; background-image: linear-gradient(90deg, var(--red) 0%, var(--cyan) 25%, var(--red) 50%, var(--cyan) 75%, var(--red) 100%); background-size: 200% 100%; animation: flow 3s linear infinite; box-shadow: 0 0 10px var(--red-glow); }
+  .boot-bar > div { height: 100%; width: 4%; background-image: linear-gradient(90deg, var(--cyan) 0%, var(--red) 15%, var(--red-hi) 25%, var(--red) 35%, var(--cyan) 50%, var(--red) 65%, var(--red-hi) 75%, var(--red) 85%, var(--cyan) 100%); background-size: 200% 100%; animation: flow 3s linear infinite; box-shadow: 0 0 10px var(--red-glow); }
   .boot-pct { width: min(300px, 80vw); margin-top: -12px; text-align: right; font: .72rem var(--mono); color: var(--yellow); letter-spacing: .1em; }
   .boot-log { width: min(300px, 80vw); min-height: 6.5em; font: .72rem/1.5 var(--mono); letter-spacing: .1em; color: var(--muted); }
   body { padding: calc(env(safe-area-inset-top) + 14px) 14px calc(env(safe-area-inset-bottom) + 24px); }
@@ -73,14 +73,14 @@
   .controls { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
   button { font: 700 .85rem var(--body); letter-spacing: .14em; text-transform: uppercase; color: var(--text);
     background: var(--surface-2); border: 1px solid var(--red-dim); padding: 10px 16px; cursor: pointer; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%); }
-  button.talk { background-color: var(--red); background-image: linear-gradient(90deg, var(--red) 0%, var(--cyan) 25%, var(--red) 50%, var(--cyan) 75%, var(--red) 100%); background-size: 200% 100%; animation: flow 7s linear infinite; color: var(--ink); border-color: transparent; box-shadow: 0 0 18px var(--red-glow); min-width: 170px; }
+  button.talk { background-color: var(--red); background-image: linear-gradient(90deg, var(--cyan) 0%, var(--red) 15%, var(--red-hi) 25%, var(--red) 35%, var(--cyan) 50%, var(--red) 65%, var(--red-hi) 75%, var(--red) 85%, var(--cyan) 100%); background-size: 200% 100%; animation: flow 7s linear infinite; color: var(--ink); border-color: transparent; box-shadow: 0 0 18px var(--red-glow); min-width: 170px; }
   button:active { transform: scale(.97); }
   .grid { max-width: 980px; margin: 18px auto 0; display: grid; gap: 10px; grid-template-columns: 1fr; }
   @media (min-width: 760px) { .grid { grid-template-columns: 1fr 1fr; } .wide { grid-column: 1 / -1; } }
   .card { position: relative; background: linear-gradient(180deg, rgba(var(--panel-hi-rgb), .94), rgba(var(--panel-rgb), .94)); border: 1px solid; border-image: linear-gradient(135deg, var(--red), var(--cyan)) 1;
     box-shadow: 0 0 0 1px rgba(var(--red-rgb), .08), 0 0 22px rgba(var(--red-rgb), .18), inset 0 0 40px rgba(var(--red-rgb), .05); padding: 14px 16px 16px; }
   .card::after { content: ''; position: absolute; right: -1px; bottom: -1px; border: 7px solid transparent; border-right-color: var(--cyan); border-bottom-color: var(--cyan); }
-  .card h2 { margin: -14px -16px 12px; padding: 6px 12px; min-height: 32px; background-image: linear-gradient(90deg, var(--red) 0%, var(--cyan) 25%, var(--red) 50%, var(--cyan) 75%, var(--red) 100%); background-size: 200% 100%; animation: flow 7s linear infinite; color: var(--ink); font: 700 .9rem var(--body); letter-spacing: .14em; text-transform: uppercase; display: flex; justify-content: space-between; align-items: center; }
+  .card h2 { margin: -14px -16px 12px; padding: 6px 12px; min-height: 32px; background-image: linear-gradient(90deg, var(--cyan) 0%, var(--red) 15%, var(--red-hi) 25%, var(--red) 35%, var(--cyan) 50%, var(--red) 65%, var(--red-hi) 75%, var(--red) 85%, var(--cyan) 100%); background-size: 200% 100%; animation: flow 7s linear infinite; color: var(--ink); font: 700 .9rem var(--body); letter-spacing: .14em; text-transform: uppercase; display: flex; justify-content: space-between; align-items: center; }
   .card h2 span { color: var(--ink-muted); font: .7rem var(--mono); letter-spacing: .05em; text-transform: none; }
   .row { display: grid; grid-template-columns: 58px 1fr; gap: 8px; padding: 6px 0; border-bottom: 1px dashed rgba(255,255,255,.07); font-size: .95rem; }
   .row:last-child { border-bottom: 0; }
@@ -801,8 +801,8 @@ async function getSettings() { if (!settingsCache) settingsCache = (await sdb('G
 async function saveSettings(patch) { settingsCache = { ...(settingsCache || {}), ...patch }; return sdb('POST', 'rpc/patch_settings', { p_patch: patch }); }
 
 // ── Colors: same engine as the planner (main, accent, highlight + dark/light); Shadow's default is black with magenta and cyan ──
-const DEFAULT_THEME = { mode: 'dark', main: '#5ef2ff', accent: '#ff3a46', highlight: '#ff2bd6' };
-const OLD_DEFAULTS = [{ mode: 'dark', main: '#ff2bd6', accent: '#5ef2ff', highlight: '#f4e600' }, { mode: 'dark', main: '#5ef2ff', accent: '#ff2bd6', highlight: '#f4e600' }]; // earlier defaults: treat as the new one
+const DEFAULT_THEME = { mode: 'dark', main: '#e8a598', accent: '#ff3a46', highlight: '#ff2bd6' };
+const OLD_DEFAULTS = [{ mode: 'dark', main: '#5ef2ff', accent: '#ff3a46', highlight: '#ff2bd6' }, { mode: 'dark', main: '#ff2bd6', accent: '#5ef2ff', highlight: '#f4e600' }, { mode: 'dark', main: '#5ef2ff', accent: '#ff2bd6', highlight: '#f4e600' }]; // earlier defaults: treat as the new one
 const BUILT_IN = [
   { name: 'Shadow', ...DEFAULT_THEME },
   { name: 'Arasaka', mode: 'dark', main: '#ff3a46', accent: '#5ef2ff', highlight: '#f4e600' },
@@ -826,7 +826,7 @@ function themeVars(t) {
   const v = light ? { bg: hsl(h, s * .35, 94), surface2: hsl(h, s * .3, 92), border: hsl(h, s * .35, 76), text: hsl(h, s * .4, 12), muted: hsl(h, s * .2, 40), panel: hsl(h, s * .3, 97.5), panelHi: hsl(h, s * .3, 99.5), glow: hsl(h, s * .6, 86), mid: hsl(h, s * .4, 92), shade: hsl(h, s * .3, 62), ink: hsl(h, s * .7, 8), inkMuted: hsl(h, s * .6, 22) }
     : { bg: hsl(h, s * .85, 3), surface2: hsl(h, s * .8, 8.5), border: hsl(h, s * .7, 19), text: hsl(h, s * .45, 92), muted: hsl(h, s * .2, 55), panel: hsl(h, s * .85, 4.5), panelHi: hsl(h, s * .8, 8.5), glow: hsl(h, s * .9, 13), mid: hsl(h, s * .85, 6), shade: [0, 0, 0], ink: hsl(h, s, 6), inkMuted: hsl(h, s * .9, 17) };
   return { '--bg': hx(v.bg), '--surface-2': hx(v.surface2), '--border': hx(v.border), '--text': hx(v.text), '--muted': hx(v.muted),
-    '--red': hx(main), '--red-rgb': trip(main), '--red-2': hx(shiftL(main, -8)), '--red-dim': hx(shiftL(main, light ? 12 : -25)), '--red-glow': `rgba(${trip(main)}, ${light ? .22 : .35})`,
+    '--red': hx(main), '--red-hi': hx(shiftL(main, 16)), '--red-rgb': trip(main), '--red-2': hx(shiftL(main, -8)), '--red-dim': hx(shiftL(main, light ? 12 : -25)), '--red-glow': `rgba(${trip(main)}, ${light ? .22 : .35})`,
     '--cyan': hx(accent), '--cyan-rgb': trip(accent), '--yellow': hx(hi), '--yellow-rgb': trip(hi), '--yellow-text': light ? hx(capL(hi, 34)) : hx(hi),
     '--shade-rgb': trip(v.shade), '--panel-rgb': trip(v.panel), '--panel-hi-rgb': trip(v.panelHi), '--ink': hx(v.ink), '--ink-muted': hx(v.inkMuted), '--bg-glow': hx(v.glow), '--bg-mid': hx(v.mid), 'color-scheme': light ? 'light' : 'dark' };
 }
@@ -836,7 +836,7 @@ function applyTheme(t, save = true) {
   theme = { ...DEFAULT_THEME, ...t }; if (OLD_DEFAULTS.some((o) => sameTheme(theme, o))) theme = { ...DEFAULT_THEME }; const root = document.documentElement, vars = themeVars(theme), isDef = sameTheme(theme, DEFAULT_THEME);
   for (const [k, val] of Object.entries(vars)) { if (isDef) root.style.removeProperty(k); else root.style.setProperty(k, val); }
   try { localStorage.setItem('shadow-theme', JSON.stringify(theme)); if (isDef) localStorage.removeItem('shadow-theme-vars'); else localStorage.setItem('shadow-theme-vars', JSON.stringify(vars)); } catch { /* full */ }
-  document.querySelector('meta[name="theme-color"]').setAttribute('content', isDef ? '#020203' : vars['--bg']);
+  document.querySelector('meta[name="theme-color"]').setAttribute('content', isDef ? '#030202' : vars['--bg']);
   if (save) { clearTimeout(applyTheme.t); applyTheme.t = setTimeout(() => saveSettings({ shadowTheme: theme }).catch(() => {}), 700); }
   renderColors();
 }
