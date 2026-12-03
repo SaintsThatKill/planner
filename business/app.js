@@ -500,7 +500,7 @@ function renderIdeas() {
       <ul>${(i.features || []).map((f) => `<li>${esc(f)}</li>`).join('')}</ul>
       <div class="spec">${esc(i.size || '')}${i.holds ? ` · holds ${esc(i.holds)}` : ''}${i.print ? ` · ${esc(i.print.material || '')} ${esc(i.print.infill || '')} · ${esc(i.print.supports || '')}${i.print.grams ? ` · ~${esc(i.print.grams)} g` : ''}${i.print.hours ? ` · ~${esc(i.print.hours)} h` : ''}` : ''}</div>
       ${i.why ? `<div class="t" style="margin-top:4px">${esc(i.why)}</div>` : ''}
-      <div class="btns"><button data-meshy="${i.id}">Copy Meshy prompt</button><button data-gig="${i.id}">Make it a gig</button><button class="ghost" data-forget="${i.id}">✕</button></div>
+      <div class="btns"><span class="ideafb"><button class="${i.vote === 'yes' ? 'on' : ''}" data-vote="${i.id}" data-v="yes">👍 My style</button><button class="${i.vote === 'no' ? 'on' : ''}" data-vote="${i.id}" data-v="no">👎 Not me</button></span><button data-meshy="${i.id}">Copy Meshy prompt</button><button data-gig="${i.id}">Make it a gig</button><button class="ghost" data-forget="${i.id}">✕</button></div>
     </div></div></div>`).join('') || '<div class="card"><div class="t">No ideas yet. Hit "Pitch me ideas".</div></div>';
 }
 async function loadIdeas() { ideas = await items('jar_ideas'); renderIdeas(); }
@@ -515,12 +515,166 @@ $('pitch').onclick = async () => {
   finally { b.disabled = false; b.textContent = 'Pitch me ideas'; }
 };
 $('ideaList').addEventListener('click', async (e) => {
+  const v = e.target.closest('[data-vote]');
+  if (v) { const idea = ideas.find((x) => x.id === v.dataset.vote), vote = idea.vote === v.dataset.v ? null : v.dataset.v; await patchItem(idea.id, { vote }); idea.vote = vote; renderIdeas(); note(vote ? 'Noted. He learns from this next batch.' : 'Cleared.'); return; }
   const m = e.target.closest('[data-meshy]'), g = e.target.closest('[data-gig]'), f = e.target.closest('[data-forget]');
   const idea = ideas.find((x) => x.id === (m || g || f)?.dataset[m ? 'meshy' : g ? 'gig' : 'forget']);
   if (!idea) return;
   if (m) (navigator.clipboard?.writeText(idea.meshy || idea.name) || Promise.reject()).then(() => note('Meshy prompt copied. Paste it in Meshy.')).catch(() => note(idea.meshy));
   if (g) { await addItem('tasks', { title: `Model the ${idea.name}`, category: 'Business', date: today(), estimateMin: 60, elapsedMs: 0, runningSince: null, done: false }); note('Added to your planner gigs.'); }
   if (f) { if (!f.dataset.sure) { f.dataset.sure = '1'; f.textContent = 'Sure?'; return; } await delItem(idea.id); loadIdeas(); }
+});
+
+// ── Your style: Shadow studies your own jars (STL renders + photos) before pitching ──
+// Renders a model to a shaded picture in the browser (z-buffer), so Claude can look at the shape.
+function renderView(mesh, yawDeg, pitchDeg, size = 512) {
+  const T = mesh.tri, nt = T.length / 9, cy = Math.cos(yawDeg * Math.PI / 180), sy = Math.sin(yawDeg * Math.PI / 180), cp = Math.cos(pitchDeg * Math.PI / 180), sp = Math.sin(pitchDeg * Math.PI / 180);
+  let mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < T.length; i += 3) for (let k = 0; k < 3; k++) { mn[k] = Math.min(mn[k], T[i + k]); mx[k] = Math.max(mx[k], T[i + k]); }
+  const c = mn.map((v, k) => (v + mx[k]) / 2);
+  const P = new Float32Array(T.length);   // projected: sx, sy, depth
+  let r = 0;
+  for (let i = 0; i < T.length; i += 3) {
+    const x = T[i] - c[0], y = T[i + 1] - c[1], z = T[i + 2] - c[2];
+    const x1 = x * cy - y * sy, y1 = x * sy + y * cy;            // turn around the vertical axis
+    const y2 = y1 * cp - z * sp, z2 = y1 * sp + z * cp;           // tip toward the camera
+    P[i] = x1; P[i + 1] = -z2; P[i + 2] = y2; r = Math.max(r, Math.hypot(x1, z2));
+  }
+  const s = (size * 0.45) / (r || 1), h = size / 2, W = size;
+  const zb = new Float32Array(W * W).fill(Infinity), img = new ImageData(W, W), d = img.data;
+  for (let i = 0; i < d.length; i += 4) { d[i] = 12; d[i + 1] = 8; d[i + 2] = 9; d[i + 3] = 255; }
+  for (let t = 0; t < nt; t++) {
+    const o = t * 9;
+    const ax = P[o] * s + h, ay = P[o + 1] * s + h, az = P[o + 2], bx = P[o + 3] * s + h, by = P[o + 4] * s + h, bz = P[o + 5], qx = P[o + 6] * s + h, qy = P[o + 7] * s + h, qz = P[o + 8];
+    const area = (bx - ax) * (qy - ay) - (by - ay) * (qx - ax); if (!area) continue;
+    // shade from the triangle's real normal (light from the upper left, front)
+    const ux = P[o + 3] - P[o], uy = P[o + 4] - P[o + 1], uz = P[o + 5] - P[o + 2], vx = P[o + 6] - P[o], vy = P[o + 7] - P[o + 1], vz = P[o + 8] - P[o + 2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const nl = Math.hypot(nx, ny, nz) || 1; nx /= nl; ny /= nl; nz /= nl;
+    const lit = Math.min(1, 0.22 + 0.78 * Math.abs(nx * -0.45 + ny * -0.55 + nz * -0.7));
+    const R = 232 * lit, G = 165 * lit, B = 152 * lit;
+    const x0 = Math.max(0, Math.floor(Math.min(ax, bx, qx))), x1 = Math.min(W - 1, Math.ceil(Math.max(ax, bx, qx))), y0 = Math.max(0, Math.floor(Math.min(ay, by, qy))), y1 = Math.min(W - 1, Math.ceil(Math.max(ay, by, qy)));
+    for (let py = y0; py <= y1; py++) for (let px = x0; px <= x1; px++) {
+      const w0 = ((bx - px) * (qy - py) - (by - py) * (qx - px)) / area, w1 = ((qx - px) * (ay - py) - (qy - py) * (ax - px)) / area, w2 = 1 - w0 - w1;
+      if (w0 < -1e-6 || w1 < -1e-6 || w2 < -1e-6) continue;
+      const z = w0 * az + w1 * bz + w2 * qz, k = py * W + px; if (z >= zb[k]) continue;
+      zb[k] = z; d[k * 4] = R; d[k * 4 + 1] = G; d[k * 4 + 2] = B;
+    }
+  }
+  const cv = document.createElement('canvas'); cv.width = cv.height = W; cv.getContext('2d').putImageData(img, 0, 0);
+  return cv.toDataURL('image/jpeg', 0.85);
+}
+// Finds screw threads on the outside (jar necks) and inside (lids, cups): rings of wall whose radius goes up and
+// down around the circle, and how far the thread climbs per turn (the lead). Approximate, but enough to match your spec.
+function threadsOf(mesh, step = 0.25) {
+  const T = mesh.tri; let mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < T.length; i += 3) for (let k = 0; k < 3; k++) { mn[k] = Math.min(mn[k], T[i + k]); mx[k] = Math.max(mx[k], T[i + k]); }
+  const cx = (mn[0] + mx[0]) / 2, cyy = (mn[1] + mx[1]) / 2, n = Math.floor((mx[2] - mn[2]) / step), BINS = 90;
+  if (n < 8 || n > 4000) return [];
+  const outer = Array.from({ length: n }, () => new Float32Array(BINS)), inner = Array.from({ length: n }, () => new Float32Array(BINS).fill(Infinity));
+  for (let o = 0; o < T.length; o += 9) {
+    const lo = Math.min(T[o + 2], T[o + 5], T[o + 8]), hi = Math.max(T[o + 2], T[o + 5], T[o + 8]);
+    for (let L = Math.max(0, Math.ceil((lo - mn[2]) / step)); L < n && mn[2] + L * step <= hi; L++) {
+      const z = mn[2] + L * step;
+      for (let e = 0; e < 3; e++) { const a = e * 3, b = ((e + 1) % 3) * 3; const za = T[o + a + 2], zb2 = T[o + b + 2]; if ((za - z) * (zb2 - z) > 0 || za === zb2) continue;
+        const f = (z - za) / (zb2 - za), x = T[o + a] + (T[o + b] - T[o + a]) * f - cx, y = T[o + a + 1] + (T[o + b + 1] - T[o + a + 1]) * f - cyy;
+        const r = Math.hypot(x, y), k = Math.floor(((Math.atan2(y, x) + Math.PI) / (2 * Math.PI)) * BINS) % BINS;
+        if (r > outer[L][k]) outer[L][k] = r; if (r > 2 && r < inner[L][k]) inner[L][k] = r; }
+    }
+  }
+  const scan = (bins, side) => {
+    const rows = bins.map((b, L) => { let full = 0, hi = 0, lo = Infinity, at = 0;
+      for (let k = 0; k < BINS; k++) { const r = b[k]; if (!(r > 0) || r === Infinity) continue; full++;
+        const tip = side === 'outside' ? r > hi : r < lo;   // the thread's tip points out on a neck, in on a lid
+        if (r > hi) hi = r; if (r < lo) lo = r; if (tip) at = k; }
+      return { z: L * step, ok: full > BINS * 0.8 && hi - lo > 0.45 && hi - lo < 3.5, hi, lo, at }; });
+    const zones = []; let cur = null;
+    for (const r of rows) { if (r.ok) { if (!cur) zones.push(cur = []); cur.push(r); } else cur = null; }
+    return zones.filter((zn) => zn.length * step >= 4).map((zn) => {
+      const hiZ = Math.max(...zn.map((r) => r.hi)), loZ = Math.min(...zn.map((r) => r.lo)); if (hiZ - loZ > 3.5 || loZ < hiZ * 0.8) return null;   // a real thread is shallow and round
+      const hi = Math.max(...zn.map((r) => r.hi)), lo = Math.min(...zn.map((r) => r.lo));
+      const turns = []; for (let i = 1; i < zn.length; i++) { let dk = zn[i].at - zn[i - 1].at; if (dk > BINS / 2) dk -= BINS; if (dk < -BINS / 2) dk += BINS; if (Math.abs(dk) <= 6) turns.push(dk); }
+      turns.sort((x, y) => x - y); const med = turns[Math.floor(turns.length / 2)] || 0, lead = med ? Math.abs((BINS / med) * step) : null;
+      return { side, from: +zn[0].z.toFixed(1), to: +zn.at(-1).z.toFixed(1), majorD: +(hi * 2).toFixed(1), minorD: +(lo * 2).toFixed(1), depth: +(hi - lo).toFixed(2), lead: lead && lead < 15 ? +lead.toFixed(1) : null };
+    }).filter(Boolean);
+  };
+  return [...scan(outer, 'outside'), ...scan(inner, 'inside')];
+}
+let styleRefs = [];
+async function loadStyle() {
+  styleRefs = await items('style_refs');
+  $('styleRefs').innerHTML = styleRefs.map((r) => `<div class="ref"><img src="${r.thumb || ''}" alt=""><span>${r.kind === 'model' ? '🧊' : '🖼'} ${esc(r.name)}</span><button data-sdel="${r.id}">✕</button></div>`).join('');
+  const st = settings.bizStyle;
+  $('styleOut').innerHTML = st?.profile ? `<div class="h3" style="margin-top:12px">What Shadow thinks your style is</div><textarea id="styleText" rows="9" style="width:100%">${esc(st.profile)}</textarea>
+    <div class="t">Fix anything he got wrong, then save. ${st.at ? `Learned ${new Date(st.at).toLocaleDateString()} from ${st.refs} pieces.` : ''}</div><button id="styleSave" style="margin-top:6px">Save my edits</button>` : '';
+  $('learnStyle').textContent = styleRefs.length ? `Learn my style (${styleRefs.length} pieces)` : 'Add a few pieces first';
+  $('learnStyle').disabled = !styleRefs.length;
+}
+async function addStyleFiles(files, kind) {
+  let done = 0;
+  for (const f of files) {
+    $('styleProg').textContent = `Adding ${++done}/${files.length}: ${f.name}…`;
+    try {
+      const id = Math.random().toString(36).slice(2, 8), name = f.name.replace(/\.(stl|obj|png|jpe?g|heic|webp)$/i, '');
+      const data = { kind, name, file: f.name, at: today() };
+      if (kind === 'model') {
+        const m = parseMesh(await f.arrayBuffer(), f.name); await new Promise((r) => setTimeout(r, 30));
+        const views = [renderView(m, -30, 20), renderView(m, 0, 0), renderView(m, 0, 80)];   // 3/4, front, from above
+        data.views = []; for (let i = 0; i < views.length; i++) data.views.push(await putFile(`style/${id}-v${i}.jpg`, await dataUrlBlob(views[i])));
+        data.thumb = await shrink(await dataUrlBlob(views[0]), 220, 0.7);
+        data.size = m.size.map((d2) => +d2.toFixed(1)); data.volumeCm3 = +(m.volume / 1000).toFixed(1);
+        data.threads = threadsOf(m);
+        data.filePath = await putFile(`style/${id}-${safeName(f.name)}`, f).catch(() => null);
+      } else {
+        data.views = [await putFile(`style/${id}.jpg`, await dataUrlBlob(await shrink(f, 1400, 0.85)))];
+        data.thumb = await shrink(f, 220, 0.7);
+      }
+      await addItem('style_refs', data);
+    } catch (err) { note(`${f.name}: ${err.message}`); }
+  }
+  $('styleProg').textContent = ''; loadStyle();
+}
+$('styleModels').addEventListener('change', (e) => { const fs = [...e.target.files]; e.target.value = ''; addStyleFiles(fs, 'model'); });
+$('stylePhotos').addEventListener('change', (e) => { const fs = [...e.target.files]; e.target.value = ''; addStyleFiles(fs, 'photo'); });
+$('styleRefs').addEventListener('click', async (e) => { const b = e.target.closest('[data-sdel]'); if (!b) return; if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = '?'; return; } await delItem(b.dataset.sdel); loadStyle(); });
+$('styleOut').addEventListener('click', async (e) => { if (e.target.id !== 'styleSave') return; await saveSettings({ bizStyle: { ...settings.bizStyle, profile: $('styleText').value.trim(), edited: true } }); note('Saved. New ideas will follow it.'); });
+async function studioCall(path, body) {
+  const token = await plannerToken(); if (!token) throw new Error('Sign in first');
+  const r = await fetch(`${API}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body || {}) });
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || `server ${r.status}`); return j;
+}
+$('learnStyle').onclick = async () => {
+  const b = $('learnStyle'); b.disabled = true; b.textContent = 'Shadow is studying your work… (about 40 s)';
+  try { const j = await studioCall('/shadow/style-learn'); settings.bizStyle = j.style; note('Got it. Check what he learned below.'); }
+  catch (err) { note(`Style: ${err.message}`); }
+  finally { loadStyle(); }
+};
+// ── Flavor names for Mylar drops ──
+let fnNames = [], fnKept = [];
+async function loadFlavors() { fnKept = await items('flavor_names'); renderFlavors(); }
+function renderFlavors() {
+  const kept = new Set(fnKept.map((k) => k.name.toLowerCase()));
+  $('fnList').innerHTML = fnNames.map((n, i) => `<div class="fn"><span><b>${esc(n.name)}</b><small>${esc([n.combo, n.note].filter(Boolean).join(' · '))}</small></span><span style="display:flex;gap:6px"><button data-fcopy="${i}">⧉</button><button class="${kept.has(n.name.toLowerCase()) ? 'on' : ''}" data-fkeep="${i}">${kept.has(n.name.toLowerCase()) ? '★' : '☆'}</button></span></div>`).join('');
+  $('fnSaved').innerHTML = fnKept.length ? `<div class="h3" style="margin-top:12px">Kept (${fnKept.length})</div>${fnKept.map((k) => `<div class="fn"><span><b>${esc(k.name)}</b><small>${esc(k.combo || '')}</small></span><span style="display:flex;gap:6px"><button data-fcopyk="${k.id}">⧉</button><button data-funkeep="${k.id}">✕</button></span></div>`).join('')}
+    <button id="fnCopyAll" style="margin-top:8px">Copy all kept names</button>` : '';
+}
+$('fnGo').onclick = async () => {
+  const b = $('fnGo'); b.disabled = true; b.textContent = 'Cooking up names…';
+  try { const j = await studioCall('/shadow/flavor-names', { a: $('fnA').value.trim() || 'strain names', b: $('fnB').value.trim() || "90's TV shows", n: Number($('fnN').value), extra: $('fnX').value.trim() }); fnNames = j.names || []; renderFlavors(); }
+  catch (err) { note(`Names: ${err.message}`); }
+  finally { b.disabled = false; b.textContent = 'Give me names'; }
+};
+const copyText = (t, msg = 'Copied.') => (navigator.clipboard?.writeText(t) || Promise.reject()).then(() => note(msg)).catch(() => note(t));
+$('tab-ideas').addEventListener('click', async (e) => {
+  const t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.fcopy) copyText(fnNames[+t.dataset.fcopy].name);
+  if (t.dataset.fcopyk) copyText(fnKept.find((k) => k.id === t.dataset.fcopyk)?.name || '');
+  if (t.id === 'fnCopyAll') copyText(fnKept.map((k) => k.name).join('\n'), 'All kept names copied.');
+  if (t.dataset.fkeep) {
+    const n = fnNames[+t.dataset.fkeep], have = fnKept.find((k) => k.name.toLowerCase() === n.name.toLowerCase());
+    if (have) await delItem(have.id); else await addItem('flavor_names', { name: n.name, combo: [$('fnA').value || 'strain names', $('fnB').value || "90's TV shows"].join(' + '), note: n.note || '', at: today() });
+    loadFlavors();
+  }
+  if (t.dataset.funkeep) { await delItem(t.dataset.funkeep); loadFlavors(); }
 });
 
 // ── Start ──
@@ -531,7 +685,7 @@ async function loadAll() {
     if (d.waste) $('qwaste').value = d.waste; if (d.rate) $('qrate').value = d.rate; if (d.markup) $('qmark').value = d.markup;
     [materials, orders] = await Promise.all([items('materials'), items('orders')]);
     await loadModels(); renderQuoteModels(); syncPrice(); calc(); renderSupplies(); renderProofOrders();
-    loadQuotes(); loadProofs(); loadIdeas();
+    loadQuotes(); loadProofs(); loadIdeas(); loadStyle(); loadFlavors();
     const low = stock().filter((r) => r.bought > 0 && r.pct <= 0.15);
     if (low.length) note(`Running low: ${low.map((r) => r.type).join(', ')}. Check Supplies.`);
   } catch (err) { note(err.message); }

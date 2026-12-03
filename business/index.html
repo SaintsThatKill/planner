@@ -171,6 +171,15 @@
   .streak { font: .75rem var(--mono); border: 1px solid var(--red-dim); padding: 4px 8px; color: var(--text); }
   .streak b { color: var(--cyan); }
   .note { text-align: center; font: .7rem var(--mono); color: var(--muted); margin-top: 16px; }
+  .refgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; margin-top: 6px; }
+  .ref { position: relative; border: 1px solid var(--border); background: #111; aspect-ratio: 1; overflow: hidden; }
+  .ref img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .ref span { position: absolute; left: 0; right: 0; bottom: 0; font: .6rem var(--mono); background: rgba(0,0,0,.7); padding: 2px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ref button { position: absolute; top: 2px; right: 2px; padding: 0 5px; font-size: .7rem; clip-path: none; }
+  .fn { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px dashed rgba(var(--red-rgb), .15); }
+  .fn b { font-size: 1.02rem; } .fn small { display: block; color: var(--muted); font-size: .78rem; }
+  .fn button { padding: 4px 9px; clip-path: none; font-size: .85rem; } .fn button.on { color: var(--yellow-text, #d24a6c); border-color: currentColor; }
+  .ideafb { display: inline-flex; gap: 6px; } .ideafb button.on { background: var(--red); color: var(--ink); }
   .btnlike { display: inline-block; border: 1px solid var(--border); padding: 9px 12px; cursor: pointer; font-size: .8rem; text-transform: none; letter-spacing: 0; background: rgba(var(--panel-rgb), .9); color: var(--text); }
 </style>
 <style>
@@ -307,6 +316,17 @@
       <div class="card"><h2>Sent proofs</h2><div id="proofList"></div></div>
     </section>
     <section id="tab-ideas" hidden>
+      <div class="card"><h2>Your style · teach Shadow</h2>
+        <div class="t">Add jars and pieces you've made: STL/OBJ files and photos (screenshots of your Instagram posts work great). He studies the shapes, lids, threads and vibe, then pitches ideas in <b>your</b> style.</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0">
+          <label class="btnlike">🧊 Add STL / OBJ files<input type="file" id="styleModels" multiple accept=".stl,.obj" hidden></label>
+          <label class="btnlike">🖼 Add photos<input type="file" id="stylePhotos" multiple accept="image/*,.png,.jpg,.jpeg,.heic,.webp" hidden></label>
+        </div>
+        <div class="t" id="styleProg"></div>
+        <div class="refgrid" id="styleRefs"></div>
+        <button class="primary" id="learnStyle" style="width:100%;margin-top:8px">Learn my style</button>
+        <div id="styleOut"></div>
+      </div>
       <div class="card"><h2>Stash jar ideas · Shadow</h2>
         <div class="fg"><label class="f" style="grid-column:1/-1">Theme (optional)<input id="itheme" placeholder="e.g. holiday drop, sci-fi, stackable travel set"></label>
           <label class="f">How many<select id="icount"><option>3</option><option selected>4</option><option>6</option></select></label></div>
@@ -314,6 +334,16 @@
         <div class="t" style="margin-top:6px">He sketches a mockup for each and writes a prompt you can paste into Meshy to get a 3D model. About 5-10 cents a batch.</div>
       </div>
       <div id="ideaList"></div>
+      <div class="card"><h2>Flavor names · Mylar drops</h2>
+        <div class="fg"><label class="f">Mix this…<input id="fnA" placeholder="strain names"></label>
+          <label class="f">…with this<input id="fnB" placeholder="90's TV shows"></label>
+          <label class="f">How many<select id="fnN"><option>10</option><option selected>20</option><option>30</option></select></label>
+          <label class="f">Extra direction (optional)<input id="fnX" placeholder="e.g. funny, candy flavors, alliteration"></label></div>
+        <button class="primary" id="fnGo" style="width:100%">Give me names</button>
+        <div class="t" style="margin-top:6px">Like "Rugrat Runtz". Tap ☆ to keep a name; he learns from the ones you keep. About 1 cent a batch.</div>
+        <div id="fnList"></div>
+        <div id="fnSaved"></div>
+      </div>
     </section>
     <div id="note"></div>
   </div>
@@ -323,6 +353,6 @@
   requestAnimationFrame(tick); })();
 </script>
 <script src="zip.js?v=1"></script>
-<script src="app.js?v=8"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>
