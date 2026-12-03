@@ -1,0 +1,576 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="theme-color" content="#05030a" />
+<title>Shadow</title>
+<link rel="manifest" href="manifest.webmanifest" />
+<link rel="apple-touch-icon" href="icon-180.png" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="Shadow" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #05030a; --panel: rgba(14, 8, 22, 0.88); --border: #3a1530; --text: #ecdfe6; --muted: #8f7488;
+    --red: #ff3a46; --cyan: #5ef2ff; --yellow: #f4e600; --violet: #b14bff;
+    --mono: 'Share Tech Mono', ui-monospace, monospace; --body: 'Rajdhani', system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 500 16px/1.4 var(--body); }
+  body { padding: calc(env(safe-area-inset-top) + 14px) 14px calc(env(safe-area-inset-bottom) + 24px); }
+  .top { display: flex; justify-content: space-between; align-items: baseline; max-width: 980px; margin: 0 auto; }
+  h1 { margin: 0; font: 700 1.7rem var(--body); letter-spacing: .3em; color: var(--red); text-shadow: 0 0 14px rgba(255,58,70,.5); }
+  .sys { font: .72rem var(--mono); color: var(--cyan); letter-spacing: .12em; }
+  .badge { font: .65rem var(--mono); color: var(--yellow); border: 1px solid rgba(244,230,0,.5); padding: 1px 6px; letter-spacing: .1em; }
+  .stage { position: relative; max-width: 980px; margin: 6px auto 0; display: grid; place-items: center; }
+  canvas { width: min(96%, 440px); height: auto; aspect-ratio: 760 / 900; display: block; }
+  .state { font: .8rem var(--mono); letter-spacing: .25em; color: var(--cyan); text-transform: uppercase; height: 1.2em; }
+  .say { max-width: 560px; height: 5.4em; overflow: hidden; text-align: center; margin: 6px auto 10px; color: var(--text); font-size: 1.02rem; line-height: 1.35; }
+  .say b { color: var(--cyan); font-weight: inherit; }
+  .controls { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+  button { font: 700 .85rem var(--body); letter-spacing: .14em; text-transform: uppercase; color: var(--text);
+    background: rgba(20,8,24,.9); border: 1px solid var(--border); padding: 10px 16px; cursor: pointer; }
+  button.talk { background: var(--red); color: #1a0508; border-color: var(--red); box-shadow: 0 0 18px rgba(255,58,70,.45); min-width: 170px; }
+  button:active { transform: scale(.97); }
+  .grid { max-width: 980px; margin: 18px auto 0; display: grid; gap: 10px; grid-template-columns: 1fr; }
+  @media (min-width: 760px) { .grid { grid-template-columns: 1fr 1fr; } .wide { grid-column: 1 / -1; } }
+  .card { background: var(--panel); border: 1px solid var(--border); border-top: 2px solid var(--red); padding: 12px 14px; }
+  .card h2 { margin: 0 0 8px; font: 700 .85rem var(--body); letter-spacing: .22em; text-transform: uppercase; color: var(--red); display: flex; justify-content: space-between; }
+  .card h2 span { color: var(--muted); font: .7rem var(--mono); letter-spacing: .05em; text-transform: none; }
+  .row { display: grid; grid-template-columns: 58px 1fr; gap: 8px; padding: 6px 0; border-bottom: 1px dashed rgba(255,255,255,.07); font-size: .95rem; }
+  .row:last-child { border-bottom: 0; }
+  .t { font: .72rem var(--mono); color: var(--muted); padding-top: 2px; }
+  .tag { font: .65rem var(--mono); padding: 0 5px; margin-right: 6px; border: 1px solid; }
+  .tg { color: var(--cyan); } .tn { color: var(--yellow); } .tb { color: var(--violet); } .tr { color: var(--red); }
+  .apps { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .app { border: 1px solid var(--border); padding: 8px 10px; background: rgba(0,0,0,.25); }
+  .app b { display: block; font: 700 .75rem var(--body); letter-spacing: .18em; text-transform: uppercase; }
+  .app .v { font: 1.05rem var(--mono); color: var(--cyan); }
+  .app .s { font: .72rem var(--mono); color: var(--muted); }
+  .ok::before { content: '● '; color: var(--cyan); } .warn::before { content: '● '; color: var(--yellow); }
+  .appr { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 0; }
+  .appr button { padding: 6px 10px; font-size: .7rem; }
+  .appr .yes { background: var(--yellow); color: #111; border-color: var(--yellow); }
+  .bar { height: 6px; background: rgba(255,255,255,.07); margin: 6px 0 4px; }
+  .bar i { display: block; height: 100%; width: 31%; background: var(--cyan); box-shadow: 0 0 10px var(--cyan); }
+  .vlogin { display: grid; gap: 8px; max-width: 320px; margin: 12px auto 0; font: .72rem var(--mono); color: var(--muted); text-align: center; }
+  .vlogin[hidden] { display: none; }
+  .vlogin input { font-size: 16px; padding: 10px; background: #0b0710; color: #eee; border: 1px solid #3a2340; }
+  .vlogin button { padding: 10px; background: #f4e600; color: #000; border: 0; font-weight: 700; letter-spacing: .1em; }
+  .vstat { text-align: center; font: .72rem var(--mono); color: #f4e600; margin-top: 10px; height: 1.2em; overflow: hidden; }
+  .typebar { display: flex; gap: 6px; max-width: 420px; margin: 10px auto 0; }
+  .typebar input { flex: 1; font-size: 16px; padding: 9px 10px; background: #0b0710; color: var(--text); border: 1px solid var(--border); font-family: var(--body); }
+  .typebar button { padding: 9px 12px; }
+  .appr .no { background: transparent; }
+  .appr .d { font-size: .8rem; color: var(--muted); }
+  .note { text-align: center; font: .7rem var(--mono); color: var(--muted); margin-top: 16px; }
+</style>
+</head>
+<body>
+  <div class="top">
+    <h1>SHADOW</h1>
+    <div><span class="sys" id="clock"></span></div>
+  </div>
+
+  <div class="stage">
+    <canvas id="orb" width="760" height="900" aria-label="Shadow's orb"></canvas>
+    <div class="state" id="state">idle</div>
+    <div class="say" id="say">Tap <b>Talk to Shadow</b> and just talk, or type below. Say "that's all" when you're done.</div>
+    <div class="controls">
+      <button class="talk" id="talk">◉ Talk to Shadow</button>
+    </div>
+    <form class="typebar" id="typebar"><input id="typed" placeholder="Type to Shadow…" autocomplete="off" enterkeyhint="send"><button type="submit">Send</button></form>
+    <div class="vstat" id="vstat"></div>
+    <form class="vlogin" id="vlogin" hidden>
+      <div>Sign in with your planner login</div>
+      <input type="email" id="vem" placeholder="email" autocomplete="username" required>
+      <input type="password" id="vpw" placeholder="password" autocomplete="current-password" required>
+      <button type="submit">Sign in</button>
+    </form>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Activity <span id="actN">newest first</span></h2>
+      <div id="activity"><div class="t">Nothing yet. Ask Shadow to do something.</div></div>
+    </div>
+
+    <div class="card">
+      <h2>Approvals <span id="apprN">0 waiting</span></h2>
+      <div id="approvals"><div class="t">Nothing waiting.</div></div>
+      <div class="t" style="margin-top:6px">Nothing changes until you approve it.</div>
+    </div>
+
+    <div class="card wide">
+      <h2>Apps at a glance <span id="glanceAt"></span></h2>
+      <div class="apps" id="glance">
+        <div class="app"><b>Gigs</b><span class="v">—</span><div class="s">loading</div></div>
+        <div class="app"><b>Water</b><span class="v">—</span><div class="s">loading</div></div>
+        <div class="app"><b>Chrome</b><span class="v">—</span><div class="s">loading</div></div>
+        <div class="app"><b>The Net</b><span class="v">—</span><div class="s">loading</div></div>
+      </div>
+    </div>
+
+    <div class="card wide">
+      <h2>Scorecard <span>last 7 days</span></h2>
+      <div class="apps" id="score">
+        <div class="app"><b>Chats</b><span class="v">—</span><div class="s"></div></div>
+        <div class="app"><b>Hearing</b><span class="v">—</span><div class="s"></div></div>
+        <div class="app"><b>Voice</b><span class="v">—</span><div class="s"></div></div>
+        <div class="app"><b>Memory</b><span class="v">—</span><div class="s"></div></div>
+      </div>
+    </div>
+  </div>
+  <div class="note"><a href="../" style="color:var(--muted)">Open the planner</a></div>
+
+<script>
+// ── Clock ──
+const clock = document.getElementById('clock');
+setInterval(() => { clock.textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }); }, 1000);
+
+// ── The orb: a dark grey shape that never holds still, glitching when it listens, thinks and speaks ──
+const cv = document.getElementById('orb'), g = cv.getContext('2d');
+const W = cv.width, H = cv.height, CX = W / 2, CY = H / 2, R = H * 0.27;
+const mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return c; };
+const src = mk(), sg = src.getContext('2d');      // the plain grey shape
+const tint = mk(), tg = tint.getContext('2d');    // colour copies for the red/cyan split
+const buf = mk(), bg = buf.getContext('2d');      // composited frame, sliced from
+let mode = 'idle', energy = 0, glitch = 0, t0 = performance.now(), nextBurst = 0;
+const stateEl = document.getElementById('state');
+const setMode = (m) => { mode = m; stateEl.textContent = m; };
+const rnd = (a, b) => a + Math.random() * (b - a);
+
+// Irregular outline: a circle bent by a few slow waves (faster and stronger with energy)
+function radiusAt(th, s, amp) {
+  return R * (1
+    + amp * 0.07 * Math.sin(3 * th + s * 0.9)
+    + amp * 0.05 * Math.sin(5 * th - s * 1.3 + 1.7)
+    + amp * 0.035 * Math.sin(7 * th + s * 2.1 + 0.4)
+    + amp * 0.02 * Math.sin(11 * th - s * 2.9));
+}
+// Hologram look: the shape is a cloud of red points laid out in scan rows, brightest
+// where a sphere would face you, with points shaking loose as it gets excited.
+// ── The shadow creature: an original wispy demon silhouette built as a 3D point hologram ──
+// Everything is drawn into a depth grid from simple 3D pieces (blobs, tapered limbs), so the
+// figure keeps the sphere's look: grey-black points, lit like a solid, made of light.
+const SC = H / 820;              // figure units → canvas pixels
+const COLS = Math.ceil(W / 3), ROWS = Math.ceil(H / 4), CW = 3, RH = 4;
+const zbuf = new Float32Array(COLS * ROWS), lbuf = new Float32Array(COLS * ROWS), glow = new Uint8Array(COLS * ROWS);
+const P = (fx, fy) => [CX + fx * SC, CY + (fy + 30) * SC];
+function blob(fx, fy, rx, ry, tilt = 0) { // ellipsoid
+  const [cx, cy] = P(fx, fy), Rx = rx * SC, Ry = ry * SC;
+  const c0 = Math.max(0, Math.floor((cx - Rx) / CW)), c1 = Math.min(COLS - 1, Math.ceil((cx + Rx) / CW));
+  const r0 = Math.max(0, Math.floor((cy - Ry) / RH)), r1 = Math.min(ROWS - 1, Math.ceil((cy + Ry) / RH));
+  for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
+    const dx = (c * CW - cx) / Rx, dy = (r * RH - cy) / Ry, q = 1 - dx * dx - dy * dy;
+    if (q <= 0) continue;
+    const z = Math.sqrt(q), i = r * COLS + c;
+    if (z > zbuf[i]) { zbuf[i] = z; lbuf[i] = -dx * 0.5 - dy * 0.4 + tilt; }
+  }
+}
+function limb(pts, r0, r1) { // tapered tube along a path of [fx, fy] points
+  const n = pts.length - 1;
+  for (let k = 0; k < n; k++) {
+    const [ax, ay] = P(...pts[k]), [bx, by] = P(...pts[k + 1]);
+    const ra = (r0 + (r1 - r0) * (k / n)) * SC, rb = (r0 + (r1 - r0) * ((k + 1) / n)) * SC, R = Math.max(ra, rb);
+    const c0 = Math.max(0, Math.floor((Math.min(ax, bx) - R) / CW)), c1 = Math.min(COLS - 1, Math.ceil((Math.max(ax, bx) + R) / CW));
+    const q0 = Math.max(0, Math.floor((Math.min(ay, by) - R) / RH)), q1 = Math.min(ROWS - 1, Math.ceil((Math.max(ay, by) + R) / RH));
+    const vx = bx - ax, vy = by - ay, L2 = vx * vx + vy * vy || 1;
+    for (let r = q0; r <= q1; r++) for (let c = c0; c <= c1; c++) {
+      const px = c * CW, py = r * RH, t = Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / L2));
+      const dx = px - (ax + vx * t), dy = py - (ay + vy * t), rr = ra + (rb - ra) * t, d = Math.hypot(dx, dy) / rr;
+      if (d >= 1) continue;
+      const z = Math.sqrt(1 - d * d) * 0.85, i = r * COLS + c;
+      if (z > zbuf[i]) { zbuf[i] = z; lbuf[i] = (-dx * 0.5 - dy * 0.4) / rr; }
+    }
+  }
+}
+function curve(x0, y0, x1, y1, bend, steps = 8) { // gentle arc from (x0,y0) to (x1,y1)
+  const out = [], nx = -(y1 - y0), ny = x1 - x0, nl = Math.hypot(nx, ny) || 1;
+  for (let i = 0; i <= steps; i++) { const t = i / steps, b = Math.sin(t * Math.PI) * bend; out.push([x0 + (x1 - x0) * t + nx / nl * b, y0 + (y1 - y0) * t + ny / nl * b]); }
+  return out;
+}
+function mark(fx, fy, rx, ry, inside) { // face features: cells that glow instead of shading
+  const [cx, cy] = P(fx, fy);
+  for (let r = Math.floor((cy - ry * SC) / RH); r <= Math.ceil((cy + ry * SC) / RH); r++) for (let c = Math.floor((cx - rx * SC) / CW); c <= Math.ceil((cx + rx * SC) / CW); c++) {
+    if (r < 0 || c < 0 || r >= ROWS || c >= COLS) continue;
+    if (inside((c * CW - cx) / (rx * SC), (r * RH - cy) / (ry * SC))) glow[r * COLS + c] = 1;
+  }
+}
+
+// Saint's own model (Meshy "Shadow Wraith"), sampled into 45k surface points with normals.
+let WP = null, WN = null, WCOUNT = 0;
+fetch('wraith-points.bin?v=2').then(r => r.arrayBuffer()).then(b => {
+  WCOUNT = b.byteLength / 9; WP = new Int16Array(b, 0, WCOUNT * 3); WN = new Int8Array(b, WCOUNT * 6, WCOUNT * 3);
+});
+const K = 375;                      // model units → figure units
+function buildCreature(s) {
+  zbuf.fill(0); glow.fill(0);
+  if (!WP) return;
+  const sway = 0.25 + agit * 1.4, spd = 0.8 + agit * 3;  // calm drift at rest, writhing when agitated
+  const yaw = Math.sin(s * 0.35) * 0.10 * (1 + agit * 1.5), cy = Math.cos(yaw), sy = Math.sin(yaw);
+  const bob = Math.sin(s * 0.6) * 6;
+  const LX = -0.45, LY = 0.45, LZ = 0.77;
+  for (let k = 0; k < WCOUNT; k++) {
+    let x = WP[k * 3] / 32767, y = WP[k * 3 + 1] / 32767, z = WP[k * 3 + 2] / 32767;
+    // wisps move most: tendrils at the bottom, hair at the top, claws at the sides
+    const f = Math.max(0, -y - 0.1) * 0.09 + Math.max(0, Math.abs(x) - 0.38) * 0.06 + Math.max(0, y - 0.55) * 0.07;
+    if (f > 0) {
+      const ph = s * spd + y * 6 + x * 3;
+      x += Math.sin(ph) * f * sway; z += Math.cos(ph * 0.8) * f * sway;
+    }
+    const rx = x * cy + z * sy, rz = -x * sy + z * cy;
+    const [px, py] = P(rx * K, -y * K + bob - 30);
+    const c = (px / CW) | 0, r = (py / RH) | 0;
+    if (c < 0 || r < 0 || c >= COLS || r >= ROWS) continue;
+    const d = 0.12 + (rz + 0.3) * 1.45, i = r * COLS + c;   // nearer = bigger
+    if (d > zbuf[i]) {
+      const nx = WN[k * 3] / 127, ny = WN[k * 3 + 1] / 127, nz = WN[k * 3 + 2] / 127;
+      const nrx = nx * cy + nz * sy, nrz = -nx * sy + nz * cy;
+      zbuf[i] = Math.min(1, d); lbuf[i] = (nrx * LX + ny * LY + nrz * LZ) * 0.8 + 0.05;
+    }
+  }
+}
+
+
+function drawShape(s, amp) {
+  buildCreature(s);
+  sg.clearRect(0, 0, W, H);
+  const jit = 0.6 + energy * 2.5;
+  for (let r = 0; r < ROWS; r++) {
+    const rowShift = Math.sin(r * 0.3 + s * 3) * energy * 3;
+    for (let c = 0; c < COLS; c++) {
+      const i = r * COLS + c, z = zbuf[i];
+      if (z <= 0.02) continue;
+      if (glow[i]) { // eyes and grin burn through
+        sg.fillStyle = `rgba(${Math.random() < 0.5 ? '235,250,255' : '120,235,255'},${0.75 + Math.random() * 0.25})`;
+        sg.fillRect(c * CW + rowShift, r * RH, 2.4, 2.4); continue;
+      }
+      if (z < 0.22 && Math.random() < 0.25 + energy * 0.3) continue; // edges flicker
+      const light = Math.max(0, lbuf[i] + 0.55);
+      const a = Math.min(1, 0.28 + z * 0.45 + light * 0.3);
+      const hot = z > 0.88 && Math.random() < 0.03;
+      const gv = Math.round(34 + light * 62 + z * 14);
+      sg.fillStyle = hot ? `rgba(225,228,235,${a})` : `rgba(${gv},${gv},${gv + 8},${a})`;
+      const sz = 1.3 + z * 1.2;
+      sg.fillRect(c * CW + rowShift + (Math.random() - 0.5) * jit, r * RH + (Math.random() - 0.5) * jit * 0.5, sz, sz);
+    }
+  }
+}
+function tinted(color) {
+  tg.globalCompositeOperation = 'source-over'; tg.clearRect(0, 0, W, H); tg.drawImage(src, 0, 0);
+  tg.globalCompositeOperation = 'source-in'; tg.fillStyle = color; tg.fillRect(0, 0, W, H);
+  return tint;
+}
+
+let agit = 0; // 0 = calm liquid sphere, 1 = fully agitated
+function frame(t) {
+  const s = (t - t0) / 1000;
+  const target = { idle: 0.04, listening: 0.55, thinking: 0.7, speaking: 0.6 + energy * 0.4 }[mode];
+  agit += (target - agit) * (target > agit ? 0.08 : 0.03); // flares up fast, settles back slowly
+  if (mode === 'thinking' && t > nextBurst) { glitch = Math.max(glitch, rnd(0.5, 0.9)); nextBurst = t + rnd(250, 700); }
+  if (mode === 'listening') { energy = Math.max(energy, rnd(0.15, 0.5)); if (Math.random() < 0.06) glitch = Math.max(glitch, rnd(0.3, 0.7)); }
+  energy *= 0.9; glitch *= 0.88;
+  const gl = Math.min(1, glitch * agit * 0.9 + agit * 0.12);
+  // surface tension: a near-perfect sphere with a soft liquid wobble, bending out of shape as it gets agitated
+  const amp = 0.18 + agit * 1.9 + energy * 0.5;
+  drawShape(s * (0.5 + agit * 2.4), amp);
+
+  bg.clearRect(0, 0, W, H);
+  const split = gl * 16;
+  if (split > 1) {
+    bg.globalCompositeOperation = 'screen';
+    bg.globalAlpha = 0.55; bg.drawImage(tinted('#00e5ff'), -split, rnd(-2, 2) * gl);
+    bg.drawImage(tinted('#ff2a3a'), split, rnd(-2, 2) * gl);
+    bg.globalAlpha = 1; bg.globalCompositeOperation = 'source-over';
+  }
+  bg.drawImage(src, 0, 0);
+
+  g.clearRect(0, 0, W, H);
+  g.drawImage(buf, 0, 0);
+
+  if (gl > 0.04) {
+    // only the sphere glitches: slices and smears stay inside its own area
+    const x0 = CX - 320 * SC, ww = 640 * SC;
+    const bands = Math.floor(1 + gl * 12);
+    for (let i = 0; i < bands; i++) {
+      const y = rnd(CY - 380 * SC, CY + 400 * SC), h = rnd(3, 6 + 26 * gl), dx = rnd(-1, 1) * (12 + 90 * gl);
+      g.clearRect(x0, y, ww, h);
+      g.drawImage(buf, x0, y, ww, h, x0 + dx, y, ww, h);
+    }
+    const smears = Math.floor(gl * 6);
+    for (let i = 0; i < smears; i++) {
+      const y = rnd(CY - 300 * SC, CY + 300 * SC), h = rnd(2, 8), x = rnd(CX - 200 * SC, CX + 200 * SC), len = rnd(30, 120) * gl, dir = Math.random() < 0.5 ? -1 : 1;
+      g.globalAlpha = 0.8; g.drawImage(buf, x, y, 3, h, dir > 0 ? x : x - len, y, len, h); g.globalAlpha = 1;
+    }
+    const blocks = Math.floor(gl * 12);
+    for (let i = 0; i < blocks; i++) {
+      g.fillStyle = ['#5ae6ff', '#ff2a3a', '#9a9aa4', '#202024'][Math.floor(rnd(0, 4))];
+      g.globalAlpha = rnd(0.5, 1);
+      g.fillRect(CX + rnd(-280, 280) * SC, CY + rnd(-360, 380) * SC, rnd(3, 16) * (0.5 + gl), rnd(2, 6));
+      g.globalAlpha = 1;
+    }
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// ── Voice: the most natural male voice the device has (Enhanced/Premium first), lightly deepened ──
+const say = document.getElementById('say');
+const PREFER = ['Evan', 'Nathan', 'Tom', 'Aaron', 'Reed', 'Alex', 'Arthur', 'Daniel', 'Google US English'];
+let voices = [], pick = -1;
+const loadVoices = () => { voices = (speechSynthesis.getVoices() || []).filter((v) => /^en/i.test(v.lang)); };
+if ('speechSynthesis' in window) { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
+const score = (v) => (/premium/i.test(v.name) ? 30 : 0) + (/enhanced/i.test(v.name) ? 20 : 0)
+  + Math.max(0, 10 - (PREFER.findIndex((n) => v.name.includes(n)) + 1 || 11)) + (/en-US/i.test(v.lang) ? 2 : 0);
+function chosenVoice() {
+  if (pick >= 0 && voices[pick]) return voices[pick];
+  return [...voices].sort((a, b) => score(b) - score(a))[0];
+}
+
+// ── Shadow's personality: a burned-out rockerboy with no patience for corpo nonsense ──
+const pickOne = (xs) => xs[Math.floor(Math.random() * xs.length)];
+
+let convo = false, rec = null, silenceTimer = null;
+function speakLocal(text, thenListen = true) {
+  if (!('speechSynthesis' in window)) { say.textContent = text; if (thenListen) listen(); return; }
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  const v = chosenVoice(); if (v) u.voice = v;
+  u.pitch = 1.0; u.rate = 0.98; u.volume = 1; // no pitch shifting: it makes iPhone voices warble and stutter
+  const words = text.split(' ');
+  let lastWord = 0, shown = -1, wordRaf = 0;
+  const paint = () => {}; say.textContent = text;
+  u.onstart = () => { setMode('speaking'); glitch = 1; wordRaf = requestAnimationFrame(paint); };
+  u.onboundary = (e) => {
+    energy = Math.min(1, energy + 0.7); glitch = Math.max(glitch, 0.55 + Math.random() * 0.45);
+    lastWord = text.slice(0, e.charIndex).split(' ').length;
+  };
+  u.onend = () => { cancelAnimationFrame(wordRaf); if (convo && thenListen) setTimeout(listen, 250); else setMode('idle'); };
+  let k = 0; const fb = setInterval(() => { if (mode !== 'speaking') return clearInterval(fb); if (++k % 3 === 0) { energy = Math.min(1, energy + 0.5); glitch = Math.max(glitch, 0.5 + Math.random() * 0.4); } }, 120);
+  speechSynthesis.speak(u);
+}
+
+// ── Shadow's real voice ("Johnny V2" on ElevenLabs), played through the worker ──
+// The worker holds the keys; the page sends the planner login so only you can use it.
+const SHADOW_API = new URLSearchParams(location.search).get('api') || localStorage.getItem('shadow-api') || 'https://the-net-production-5ad6b4b8.up.railway.app';
+if (new URLSearchParams(location.search).get('api')) localStorage.setItem('shadow-api', SHADOW_API);
+// Shadow's voice plays through one <audio> player that a tap unlocks once; iPhone keeps it working
+// for every later reply. The glitch follows a loudness curve worked out from the same audio.
+let player = null, playing = null, env = null, actx = null, unlocked = false;
+const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+function unlockAudio() { // runs inside a tap
+  try {
+    if (!player) { player = new Audio(); player.playsInline = true; player.preload = 'auto'; }
+    if (!unlocked) {
+      player.src = SILENT; player.play().then(() => { unlocked = true; }).catch(() => {});
+    }
+  } catch { /* audio unavailable: built-in voice still works */ }
+}
+async function loudness(bytes) { // 50 readings a second of how loud the voice is
+  try {
+    const oc = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 44100, 44100);
+    const buf = await oc.decodeAudioData(bytes), d = buf.getChannelData(0), step = Math.floor(buf.sampleRate / 50), out = [];
+    for (let i = 0; i < d.length; i += step) { let sum = 0; const e = Math.min(d.length, i + step); for (let j = i; j < e; j++) sum += d[j] * d[j]; out.push(Math.sqrt(sum / (e - i))); }
+    return out;
+  } catch { return null; }
+}
+function audioLevel() {
+  if (!playing || !player || player.paused) return 0;
+  if (!env) return 0.08 + Math.random() * 0.12; // no curve: a gentle flicker while he talks
+  return env[Math.floor(player.currentTime * 50)] || 0;
+}
+let lastLevel = 0;
+setInterval(() => { // drive the glitch from the actual voice
+  const lv = audioLevel();
+  if (lv > 0.02) { energy = Math.min(1, Math.max(energy, lv * 4)); if (lv - lastLevel > 0.06) glitch = Math.max(glitch, 0.5 + Math.random() * 0.5); }
+  lastLevel = lv;
+}, 50);
+
+let speakSeq = 0;
+function stopSpeaking() {
+  speakSeq++;
+  try { speechSynthesis.cancel(); } catch { /* none */ }
+  if (player) { player.onended = null; player.onerror = null; player.pause(); }
+  playing = null;
+}
+async function speak(text, thenListen = true) {
+  stopSpeaking(); const me = speakSeq;
+  say.textContent = text; // the whole line shows at once and stays still
+  const token = await plannerToken();
+  if (me !== speakSeq) return;
+  if (!token) { voiceNote('Phone voice for now: sign in below to use Johnny V2.'); document.getElementById('vlogin').hidden = false; return speakLocal(text, thenListen); }
+  setMode('thinking');
+  try {
+    if (!player) unlockAudio();
+    const r = await fetch(`${SHADOW_API.replace(/\/$/, '')}/shadow/tts`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ text }) });
+    if (!r.ok) { let m = ''; try { m = (await r.json()).error || ''; } catch { /* no body */ } throw new Error(`voice ${r.status} ${m}`); }
+    const bytes = await r.arrayBuffer();
+    if (me !== speakSeq) return;
+    env = await loudness(bytes.slice(0));
+    if (me !== speakSeq) return;
+    if (player.src && player.src.startsWith('blob:')) URL.revokeObjectURL(player.src);
+    player.src = URL.createObjectURL(new Blob([bytes], { type: 'audio/mpeg' }));
+    const done = () => { if (me !== speakSeq || !playing) return; playing = null; if (convo && thenListen) setTimeout(listen, 250); else setMode('idle'); };
+    player.onended = done; player.onerror = done;
+    await player.play();
+    voiceNote('Voice: Johnny V2');
+    playing = player; setMode('speaking'); glitch = 1;
+  } catch (e) {
+    if (me !== speakSeq) return;
+    voiceNote(e.message.includes('401') ? 'Open the planner once to refresh your login, then come back.' : `Phone voice: "${e.message}". Send this to Claude.`);
+    speakLocal(text, thenListen);
+  }
+}
+// Uses the planner's saved login (same site), refreshing it when it has expired
+async function plannerToken() {
+  let ses = null;
+  try { ses = JSON.parse(localStorage.getItem('planner-session') || 'null'); } catch { /* none */ }
+  if (!ses?.refresh_token) return null;
+  if (ses.expires_at && ses.expires_at * 1000 > Date.now() + 60e3) return ses.access_token;
+  try {
+    const r = await fetch('https://jqxwcpaupnofrkekytwy.supabase.co/auth/v1/token?grant_type=refresh_token', {
+      method: 'POST', headers: { apikey: 'sb_publishable_MLQde35CyY1kRCBNNVFW0g_1FMxO4bg', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: ses.refresh_token }),
+    });
+    if (!r.ok) return null;
+    const j = await r.json();
+    const next = { ...ses, access_token: j.access_token, refresh_token: j.refresh_token, expires_at: Math.floor(Date.now() / 1000) + (j.expires_in || 3600) };
+    localStorage.setItem('planner-session', JSON.stringify(next));
+    return next.access_token;
+  } catch { return null; }
+}
+document.getElementById('vlogin').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  voiceNote('Signing in…');
+  try {
+    const r = await fetch('https://jqxwcpaupnofrkekytwy.supabase.co/auth/v1/token?grant_type=password', {
+      method: 'POST', headers: { apikey: 'sb_publishable_MLQde35CyY1kRCBNNVFW0g_1FMxO4bg', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: document.getElementById('vem').value.trim(), password: document.getElementById('vpw').value }),
+    });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error_description || j.msg || 'sign-in failed');
+    localStorage.setItem('planner-session', JSON.stringify({ access_token: j.access_token, refresh_token: j.refresh_token, expires_at: j.expires_at || Math.floor(Date.now() / 1000) + (j.expires_in || 3600), email: j.user?.email }));
+    document.getElementById('vlogin').hidden = true; document.getElementById('vpw').value = '';
+    voiceNote('Signed in.');
+  } catch (e) { voiceNote(`Sign-in: ${e.message}`); }
+});
+(async () => { if (!(await plannerToken())) { document.getElementById('vlogin').hidden = false; } })();
+function voiceNote(t) { const n = document.getElementById('vstat'); if (n) n.textContent = t; }
+
+// ── Hands-free conversation: listens, answers, listens again until you say you're done ──
+const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+const talk = document.getElementById('talk');
+// What Saint said → Shadow's brain on the server (Claude) → spoken answer
+const BYE = /^(bye|later|that.?s all|that.?s it|i.?m done|stop|end( the)? conversation|goodnight|good night)\W*$/i;
+async function ask(text, voice) {
+  const token = await plannerToken();
+  if (!token) { document.getElementById('vlogin').hidden = false; throw new Error('Sign in first'); }
+  const r = await fetch(`${SHADOW_API.replace(/\/$/, '')}/shadow/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ text, voice }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `server ${r.status}`);
+  setTimeout(loadFeed, 400);
+  return j.reply;
+}
+async function handleHeard(heard) {
+  if (!convo) return;
+  if (!heard) { endConvo(); speak("Nothing? Fine. Holler when you've got something.", false); return; }
+  say.innerHTML = `<span style="color:var(--muted)">“${heard.replace(/</g, '&lt;')}”</span>`;
+  if (BYE.test(heard.trim())) { endConvo(); speak(pickOne(['Later, choom.', 'Delta. Go build something.', 'Finally. Peace and quiet.']), false); return; }
+  setMode('thinking');
+  try { const reply = await ask(heard, true); if (convo) speak(reply); }
+  catch (e) { voiceNote(`Brain offline: ${e.message}`); speak("My brain's not answering. Give it a minute.", false); endConvo(); }
+}
+function startConvo() {
+  unlockAudio();
+  try { if (!micCtx) micCtx = new (window.AudioContext || window.webkitAudioContext)(); micCtx.resume(); } catch { /* ok */ }
+  if (navigator.mediaDevices && window.MediaRecorder) getMic().catch(() => {}); // ask for the mic inside the tap
+  convo = true; talk.textContent = '■ End conversation';
+  speak(pickOne(["Yeah? I'm listening.", "Talk to me, choom.", "What's eating you?"]));
+}
+function endConvo() {
+  convo = false; talk.textContent = '◉ Talk to Shadow';
+  try { rec && rec.abort(); } catch { /* ok */ }
+  releaseMic();
+  clearTimeout(silenceTimer);
+  if (mode !== 'speaking') setMode('idle');
+}
+talk.textContent = '◉ Talk to Shadow';
+talk.onclick = () => (convo ? endConvo() : startConvo());
+
+// ── Typing to Shadow ──
+document.getElementById('typebar').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const box = document.getElementById('typed'), text = box.value.trim();
+  if (!text) return;
+  box.value = ''; box.blur();
+  unlockAudio();
+  say.innerHTML = `<span style="color:var(--muted)">“${text.replace(/</g, '&lt;')}”</span>`;
+  setMode('thinking');
+  try { const reply = await ask(text, true); speak(reply, false); }
+  catch (e) { voiceNote(`Brain offline: ${e.message}`); setMode('idle'); }
+});
+
+// ── Dashboard: activity, approvals, apps at a glance, scorecard ──
+const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const TAGS = { GIGS: 'tb', GRUB: 'tg', CHROME: 'tg', NET: 'tn', FIX: 'tr', MEMORY: 'tn' };
+const when = (iso) => {
+  const d = new Date(iso), now = new Date();
+  const t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(' AM', 'a').replace(' PM', 'p');
+  return d.toDateString() === now.toDateString() ? t : d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+};
+const money = (n) => `${n < 0 ? '−' : '+'}$${Math.abs(n).toFixed(2)}`;
+const secs = (ms) => (ms == null ? '—' : `${(ms / 1000).toFixed(1)}s`);
+function tile(el, i, v, s, cls = '') { const t = el.children[i]; t.querySelector('.v').textContent = v; const d = t.querySelector('.s'); d.textContent = s; d.className = `s ${cls}`; }
+let feedBusy = false;
+async function loadFeed() {
+  if (feedBusy) return; feedBusy = true;
+  try {
+    const token = await plannerToken();
+    if (!token) { document.getElementById('vlogin').hidden = false; return; }
+    const r = await fetch(`${SHADOW_API.replace(/\/$/, '')}/shadow/feed`, { headers: { Authorization: `Bearer ${token}` } });
+    if (!r.ok) throw new Error(`feed ${r.status}`);
+    const f = await r.json(), snap = f.snapshot;
+    document.getElementById('activity').innerHTML = f.activity.length
+      ? f.activity.map((a) => `<div class="row"><span class="t">${when(a.at)}</span><span><span class="tag ${TAGS[a.tag] || 'tg'}">${esc(a.tag)}</span>${esc(a.text)}</span></div>`).join('')
+      : '<div class="t">Nothing yet. Ask Shadow to do something.</div>';
+    document.getElementById('apprN').textContent = `${f.approvals.length} waiting`;
+    document.getElementById('approvals').innerHTML = f.approvals.length
+      ? f.approvals.map((a) => `<div class="appr"><span>${esc(a.title)}${a.detail ? `<div class="d">${esc(a.detail)}</div>` : ''}</span><span style="display:flex;gap:6px"><button class="yes" data-id="${a.id}" data-d="approve">Approve</button><button class="no" data-id="${a.id}" data-d="decline">No</button></span></div>`).join('')
+      : '<div class="t">Nothing waiting.</div>';
+    const gl = document.getElementById('glance');
+    const due = snap.gigs.dueSoon.filter((g) => g.date && g.date <= snap.today).length, late = snap.gigs.dueSoon.filter((g) => g.overdue).length;
+    tile(gl, 0, `${snap.gigs.open} open`, `${due} due today${late ? ` · ${late} late` : ''} · ${snap.gigs.doneToday} done`, late ? 'warn' : 'ok');
+    tile(gl, 1, `${snap.water.oz}/${snap.water.goal} oz`, snap.water.oz >= snap.water.goal ? 'goal hit' : `${snap.water.goal - snap.water.oz} oz to go`, snap.water.oz >= snap.water.goal ? 'ok' : 'warn');
+    tile(gl, 2, `${snap.training.setsLast7Days} sets`, snap.training.loggedToday ? 'trained today · 7 days' : 'nothing today · 7 days', snap.training.loggedToday ? 'ok' : 'warn');
+    const nb = snap.net.paperBets24h, nt = snap.net.paperTrades24h;
+    tile(gl, 3, money(nb.pnl + nt.pnl), `paper · 24h · ${nb.won}/${nb.settled} bets · ${nt.won}/${nt.closed} trades won`, 'ok');
+    document.getElementById('glanceAt').textContent = `updated ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+    const sc = document.getElementById('score'), c = f.scorecard;
+    tile(sc, 0, `${c.chat.count}`, `avg reply ${secs(c.chat.avgMs)}${c.chat.fails ? ` · ${c.chat.fails} failed` : ''}`, c.chat.fails ? 'warn' : 'ok');
+    tile(sc, 1, `${c.hearing.count}`, `avg ${secs(c.hearing.avgMs)}${c.hearing.fails ? ` · ${c.hearing.fails} failed` : ''}`, c.hearing.fails ? 'warn' : 'ok');
+    tile(sc, 2, `${c.voice.count}`, `avg ${secs(c.voice.avgMs)}${c.voice.fails ? ` · ${c.voice.fails} failed` : ''}`, c.voice.fails ? 'warn' : 'ok');
+    tile(sc, 3, `${c.memories}`, 'things he knows about you', 'ok');
+  } catch (e) { voiceNote(`Dashboard: ${e.message}`); }
+  finally { feedBusy = false; }
+}
+document.getElementById('approvals').addEventListener('click', async (ev) => {
+  const b = ev.target.closest('button[data-id]'); if (!b) return;
+  b.disabled = true;
+  try {
+    const token = await plannerToken();
+    await fetch(`${SHADOW_API.replace(/\/$/, '')}/shadow/approval`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ id: b.dataset.id, decision: b.dataset.d }) });
+  } finally { loadFeed(); }
+});
+loadFeed();
+setInterval(() => { if (document.visibilityState === 'visible') loadFeed(); }, 30000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') loadFeed(); });
+document.getElementById('vlogin').addEventListener('submit', () => setTimeout(loadFeed, 1500));
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+</script>
+</body>
+</html>
