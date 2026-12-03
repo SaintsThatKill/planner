@@ -408,10 +408,11 @@ function handleHeard(heard) {
 
 // Listening: record Saint's voice, stop when he goes quiet, then ElevenLabs writes down what he said.
 let micStream = null, micCtx = null, recorder = null, micLoop = null;
-async function getMic() {
-  if (micStream && micStream.getTracks().some((t) => t.readyState === 'live')) return micStream;
-  micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-  return micStream;
+let micAsk = null, micRetried = false;
+function getMic() { // first called straight from the Talk tap: iPhone only hands over the mic inside a tap
+  if (micStream && micStream.getTracks().some((t) => t.readyState === 'live')) return Promise.resolve(micStream);
+  if (!micAsk) micAsk = navigator.mediaDevices.getUserMedia({ audio: true }).then((s) => { micStream = s; return s; }).finally(() => { micAsk = null; });
+  return micAsk;
 }
 function releaseMic() {
   clearInterval(micLoop); micLoop = null;
@@ -423,7 +424,10 @@ async function listen() {
   const token = await plannerToken();
   if (!token || !window.MediaRecorder || !navigator.mediaDevices) return listenPhone();
   let stream;
-  try { stream = await getMic(); } catch { say.textContent = 'Microphone is blocked. Allow it for Safari in Settings, then try again.'; endConvo(); return; }
+  try { stream = await getMic(); } catch (e) {
+    if (e && e.name === 'NotAllowedError' && !micRetried) { micRetried = true; voiceNote('Tap Talk to Shadow once more to switch the mic on.'); endConvo(); return; }
+    voiceNote(`Mic problem: ${e && e.name}. Send this to Claude.`); listenPhone(); return;
+  }
   if (!convo) return;
   setMode('listening'); say.innerHTML = '<span style="color:var(--muted)">listening…</span>';
   try { if (!micCtx) micCtx = new (window.AudioContext || window.webkitAudioContext)(); if (micCtx.state !== 'running') await micCtx.resume(); } catch { /* level meter optional */ }
@@ -503,6 +507,7 @@ function listenPhone() { // fallback: iPhone's own speech recognition
 function startConvo() {
   unlockAudio();
   try { if (!micCtx) micCtx = new (window.AudioContext || window.webkitAudioContext)(); micCtx.resume(); } catch { /* ok */ }
+  if (navigator.mediaDevices && window.MediaRecorder) getMic().catch(() => {}); // ask for the mic inside the tap
   convo = true; talk.textContent = '■ End conversation';
   speak(pickOne(["Yeah? I'm listening.", "Talk to me, choom.", "What's eating you?"]));
 }
