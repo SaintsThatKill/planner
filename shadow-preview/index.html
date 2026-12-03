@@ -148,12 +148,12 @@ function radiusAt(th, s, amp) {
 }
 // Hologram look: the shape is a cloud of red points laid out in scan rows, brightest
 // where a sphere would face you, with points shaking loose as it gets excited.
-const dust = []; // loose cyan particles drifting off the edge
+const motes = Array.from({ length: 140 }, (_, i) => ({ a: Math.random() * Math.PI * 2, dist: 1.08 + Math.random() * 0.45, spd: (Math.random() < 0.5 ? 1 : -1) * (0.001 + Math.random() * 0.004), red: i % 2 === 0, sz: 1.5 + Math.random() * 2.2, ph: Math.random() * 6, tw: 1 + Math.random() * 3 }));
 function drawShape(s, amp) {
   sg.clearRect(0, 0, W, H);
   const rowGap = 7, colGap = 5, jit = 0.6 + energy * 2.5;
   for (let y = CY - R * 1.45; y < CY + R * 1.45; y += rowGap) {
-    const rowShift = Math.sin(y * 0.05 + s * 3) * energy * 6; // rows sway a little while active
+    const rowShift = Math.sin(y * 0.05 + s * 3) * energy * 3; // rows sway a little while active
     for (let x = CX - R * 1.45; x < CX + R * 1.45; x += colGap) {
       const dx = x - CX, dy = y - CY, d = Math.hypot(dx, dy), th = Math.atan2(dy, dx);
       const edge = radiusAt(th, s, amp);
@@ -164,28 +164,27 @@ function drawShape(s, amp) {
       // a few points near the rim flicker out, like a hologram losing signal
       if (d > edge * 0.86 && Math.random() < 0.25 + energy * 0.3) continue;
       const hot = z > 0.82 && Math.random() < 0.06 ? 1 : 0;
-      sg.fillStyle = hot ? `rgba(255,220,230,${a})` : `rgba(255,${18 + light * 45},${55 + light * 35},${a})`;
+      const gv = Math.round(48 + light * 78 + z * 18);
+      sg.fillStyle = hot ? `rgba(225,228,235,${a})` : `rgba(${gv},${gv},${gv + 8},${a})`;
       const sz = 1.8 + z * 1.8;
       sg.fillRect(x + rowShift + (Math.random() - 0.5) * jit, y + (Math.random() - 0.5) * jit * 0.5, sz, sz);
-      // shed dust from the rim while active
-      if (d > edge * 0.85 && dy > -edge * 0.2 && Math.random() < 0.004 + energy * 0.03) dust.push({ x, y, vx: 0.8 + Math.random() * 2.2, vy: 0.4 + Math.random() * 1.4, life: 1, sz: 1.5 + Math.random() * 2.5 });
     }
   }
-  // dust drifts away and fades, cyan like the reference
-  for (let i = dust.length - 1; i >= 0; i--) {
-    const p = dust[i];
-    p.x += p.vx; p.y += p.vy; p.vy += 0.02; p.life -= 0.012;
-    if (p.life <= 0) { dust.splice(i, 1); continue; }
-    sg.fillStyle = `rgba(${Math.random() < 0.5 ? '70,220,255' : '150,240,255'},${Math.min(1, p.life * 1.1)})`;
-    sg.fillRect(p.x, p.y, p.sz, p.sz);
+  // cyan and red particles floating around the figure, slowly orbiting and shimmering
+  for (const p of motes) {
+    p.a += p.spd * (1 + energy * 2);
+    const r = radiusAt(p.a, s, amp) * p.dist + Math.sin(s * 2 + p.ph) * 6;
+    const x = CX + Math.cos(p.a) * r, y = CY + Math.sin(p.a) * r * 0.92;
+    const tw = 0.35 + 0.65 * Math.abs(Math.sin(s * p.tw + p.ph));
+    sg.fillStyle = p.red ? `rgba(255,42,70,${tw})` : `rgba(80,230,255,${tw})`;
+    sg.fillRect(x, y, p.sz, p.sz);
   }
-  if (dust.length > 900) dust.splice(0, dust.length - 900);
   // vertical light streaks falling through the figure
-  const beams = 4 + Math.floor(energy * 6);
+  const beams = 3 + Math.floor(energy * 3);
   for (let i = 0; i < beams; i++) {
     const bx = CX - R + ((i * 97 + s * 40 * (i % 2 ? 1 : -1)) % (R * 2) + R * 2) % (R * 2);
     const grd = sg.createLinearGradient(0, CY - R * 1.6, 0, CY + R * 1.2);
-    grd.addColorStop(0, 'rgba(200,230,255,0)'); grd.addColorStop(0.35, `rgba(200,230,255,${0.10 + energy * 0.18})`); grd.addColorStop(1, 'rgba(200,230,255,0)');
+    grd.addColorStop(0, 'rgba(200,230,255,0)'); grd.addColorStop(0.35, `rgba(210,215,225,${0.06 + energy * 0.10})`); grd.addColorStop(1, 'rgba(200,230,255,0)');
     sg.fillStyle = grd; sg.fillRect(bx, CY - R * 1.6, 1.5 + (i % 3), R * 2.8);
   }
 }
@@ -198,12 +197,12 @@ function tinted(color) {
 function frame(t) {
   const s = (t - t0) / 1000;
   // how glitchy each mode is
-  const base = { idle: 0.02, listening: 0.28, thinking: 0.12, speaking: 0.22 }[mode];
+  const base = { idle: 0.0, listening: 0.22, thinking: 0.1, speaking: 0.18 }[mode];
   if (mode === 'thinking' && t > nextBurst) { glitch = Math.max(glitch, rnd(0.5, 0.9)); nextBurst = t + rnd(250, 700); }
   if (mode === 'idle' && t > nextBurst) { glitch = Math.max(glitch, rnd(0.15, 0.35)); nextBurst = t + rnd(2500, 6000); }
   if (mode === 'listening') { energy = Math.max(energy, rnd(0.2, 0.7)); if (Math.random() < 0.08) glitch = Math.max(glitch, rnd(0.4, 0.8)); }
   energy *= 0.9; glitch *= 0.88;
-  const gl = Math.min(1, base + glitch);
+  const gl = Math.min(1, base + glitch) * 0.42; // kept slight
   const amp = 0.6 + energy * 1.2 + (mode === 'idle' ? 0 : 0.4);
 
   drawShape(s * (mode === 'idle' ? 0.6 : 1.8), amp);
@@ -222,7 +221,7 @@ function frame(t) {
   g.clearRect(0, 0, W, H);
   // soft grey glow behind
   const halo = g.createRadialGradient(CX, CY, R * 0.8, CX, CY, R * 1.9);
-  halo.addColorStop(0, `rgba(255,30,70,${0.05 + energy * 0.1})`); halo.addColorStop(1, 'rgba(0,0,0,0)');
+  halo.addColorStop(0, `rgba(150,155,170,${0.05 + energy * 0.08})`); halo.addColorStop(1, 'rgba(0,0,0,0)');
   g.fillStyle = halo; g.fillRect(0, 0, W, H);
   g.drawImage(buf, 0, 0);
 
@@ -264,7 +263,7 @@ requestAnimationFrame(frame);
 
 // ── Free built-in voice, tuned deep and slow ──
 const say = document.getElementById('say');
-const PREFER = ['Daniel', 'Arthur', 'Aaron', 'Fred', 'Rocko', 'Reed', 'Ralph', 'Gordon', 'Alex', 'Google UK English Male'];
+const PREFER = ['Aaron', 'Evan', 'Nathan', 'Tom', 'Alex', 'Reed', 'Rocko', 'Arthur', 'Daniel', 'Google US English'];
 let voices = [], pick = -1;
 const loadVoices = () => { voices = (speechSynthesis.getVoices() || []).filter((v) => /^en/i.test(v.lang)); };
 if ('speechSynthesis' in window) { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
@@ -281,17 +280,17 @@ document.getElementById('voices').onclick = (e) => {
 };
 
 const LINES = [
-  'Good evening. Three gigs are due tomorrow. Water is at forty eight of sixty four ounces. And the bots are up four dollars and twenty cents on paper today.',
-  'I found a pattern in your ads. Videos of the printer in motion brought in twice as many messages. Shall I draft three new hooks?',
-  'One fix is waiting for your approval. It is small, it is tested, and it can be undone.',
-];
+  "Evening. Three gigs due tomorrow, water's at forty eight of sixty four, and the bots squeezed four bucks out of the market on paper. Not bad. Not great either.",
+  "Dug through your ads. The ones with the printer actually running pulled twice the messages. Static photos? Dead weight. Want me to write three new hooks?",
+  "Got a fix waiting on you. Small, tested, and I can roll it back if it bites. Your call.",
+]
 let line = 0;
 function speak(text) {
   if (!('speechSynthesis' in window)) { say.textContent = text; return; }
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
   const v = chosenVoice(); if (v) u.voice = v;
-  u.pitch = 0.55; u.rate = 0.88; u.volume = 1;
+  u.pitch = 0.78; u.rate = 1.02; u.volume = 1;
   const words = text.split(' ');
   setMode('thinking');
   u.onstart = () => { setMode('speaking'); glitch = 1; };
@@ -312,7 +311,7 @@ const startListen = (e) => { e.preventDefault(); setMode('listening'); talk.text
 const stopListen = () => {
   if (mode !== 'listening') return;
   talk.textContent = '◉ Hold to talk'; setMode('thinking');
-  setTimeout(() => speak('In the real app, I would act on what you just said. This preview only shows how I look and sound.'), 700);
+  setTimeout(() => speak("In the real app I'd act on that. Right now I'm just showing off."), 700);
 };
 talk.addEventListener('pointerdown', startListen); talk.addEventListener('pointerup', stopListen); talk.addEventListener('pointerleave', stopListen);
 </script>
