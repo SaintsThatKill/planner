@@ -395,24 +395,31 @@ function speakLocal(text, thenListen = true) {
 // The worker holds the keys; the page sends the planner login so only you can use it.
 const SHADOW_API = new URLSearchParams(location.search).get('api') || localStorage.getItem('shadow-api') || 'https://the-net-production-5ad6b4b8.up.railway.app';
 if (new URLSearchParams(location.search).get('api')) localStorage.setItem('shadow-api', SHADOW_API);
-let actx = null, analyser = null, abuf = null, playing = null;
-function unlockAudio() { // runs inside a tap: after this, iPhone lets Shadow's replies play on their own
+// Shadow's voice plays through one <audio> player that a tap unlocks once; iPhone keeps it working
+// for every later reply. The glitch follows a loudness curve worked out from the same audio.
+let player = null, playing = null, env = null, actx = null, unlocked = false;
+const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+function unlockAudio() { // runs inside a tap
   try {
-    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* older iOS */ } // play even with the ring switch on silent
-    if (!actx) {
-      actx = new (window.AudioContext || window.webkitAudioContext)();
-      analyser = actx.createAnalyser(); analyser.fftSize = 512; analyser.connect(actx.destination);
-      abuf = new Uint8Array(analyser.fftSize);
+    if (!player) { player = new Audio(); player.playsInline = true; player.preload = 'auto'; }
+    if (!unlocked) {
+      try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* older iOS */ } // plays with the ring switch on silent
+      player.src = SILENT; player.play().then(() => { unlocked = true; }).catch(() => {});
     }
-    actx.resume();
-    const b = actx.createBuffer(1, 1, 22050), src = actx.createBufferSource(); src.buffer = b; src.connect(actx.destination); src.start(0);
   } catch { /* audio unavailable: built-in voice still works */ }
 }
+async function loudness(bytes) { // 50 readings a second of how loud the voice is
+  try {
+    const oc = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 44100, 44100);
+    const buf = await oc.decodeAudioData(bytes), d = buf.getChannelData(0), step = Math.floor(buf.sampleRate / 50), out = [];
+    for (let i = 0; i < d.length; i += step) { let sum = 0; const e = Math.min(d.length, i + step); for (let j = i; j < e; j++) sum += d[j] * d[j]; out.push(Math.sqrt(sum / (e - i))); }
+    return out;
+  } catch { return null; }
+}
 function audioLevel() {
-  if (!analyser || !playing) return 0;
-  analyser.getByteTimeDomainData(abuf);
-  let sum = 0; for (let i = 0; i < abuf.length; i++) { const v = (abuf[i] - 128) / 128; sum += v * v; }
-  return Math.sqrt(sum / abuf.length);
+  if (!playing || !player || player.paused) return 0;
+  if (!env) return 0.08 + Math.random() * 0.12; // no curve: a gentle flicker while he talks
+  return env[Math.floor(player.currentTime * 50)] || 0;
 }
 let lastLevel = 0;
 setInterval(() => { // drive the glitch from the actual voice
@@ -426,20 +433,23 @@ async function speak(text, thenListen = true) {
   if (!SHADOW_API || !token) return speakLocal(text, thenListen);
   setMode('thinking');
   try {
+    if (!player) unlockAudio();
     const r = await fetch(`${SHADOW_API.replace(/\/$/, '')}/shadow/tts`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ text }) });
-    if (!r.ok) throw new Error(`voice ${r.status}`);
-    if (!actx) unlockAudio();
-    if (actx.state !== 'running') await actx.resume();
-    const buffer = await actx.decodeAudioData(await r.arrayBuffer());
+    if (!r.ok) { let m = ''; try { m = (await r.json()).error || ''; } catch { /* no body */ } throw new Error(`voice ${r.status} ${m}`); }
+    const bytes = await r.arrayBuffer();
+    env = await loudness(bytes.slice(0));
+    if (player.src && player.src.startsWith('blob:')) URL.revokeObjectURL(player.src);
+    player.src = URL.createObjectURL(new Blob([bytes], { type: 'audio/mpeg' }));
     const words = text.split(' ');
-    const src = actx.createBufferSource(); src.buffer = buffer; src.connect(analyser);
-    const t0a = actx.currentTime; playing = src;
-    setMode('speaking'); glitch = 1;
-    const tick = setInterval(() => { const k = Math.round(words.length * Math.min(1, (actx.currentTime - t0a) / buffer.duration)); say.innerHTML = words.map((w, i) => (i < k ? `<b>${w}</b>` : w)).join(' '); }, 120);
-    src.onended = () => { clearInterval(tick); playing = null; say.innerHTML = `<b>${text}</b>`; if (convo && thenListen) setTimeout(listen, 250); else setMode('idle'); };
-    src.start();
+    let tick = null;
+    const done = () => { if (!playing) return; clearInterval(tick); playing = null; say.innerHTML = `<b>${text}</b>`; if (convo && thenListen) setTimeout(listen, 250); else setMode('idle'); };
+    player.onended = done; player.onerror = done;
+    await player.play();
+    voiceNote('Voice: Johnny V2');
+    playing = player; setMode('speaking'); glitch = 1;
+    tick = setInterval(() => { const dur = player.duration || 1, k = Math.round(words.length * Math.min(1, player.currentTime / dur)); say.innerHTML = words.map((w, i) => (i < k ? `<b>${w}</b>` : w)).join(' '); }, 120);
   } catch (e) {
-    voiceNote(e.message.includes('401') ? 'Open the planner once to refresh your login, then come back.' : 'Real voice unavailable right now, using the phone voice.');
+    voiceNote(e.message.includes('401') ? 'Open the planner once to refresh your login, then come back.' : `Phone voice: "${e.message}". Send this to Claude.`);
     speakLocal(text, thenListen);
   }
 }
