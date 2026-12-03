@@ -500,10 +500,21 @@ function renderIdeas() {
       <ul>${(i.features || []).map((f) => `<li>${esc(f)}</li>`).join('')}</ul>
       <div class="spec">${esc(i.size || '')}${i.holds ? ` · holds ${esc(i.holds)}` : ''}${i.print ? ` · ${esc(i.print.material || '')} ${esc(i.print.infill || '')} · ${esc(i.print.supports || '')}${i.print.grams ? ` · ~${esc(i.print.grams)} g` : ''}${i.print.hours ? ` · ~${esc(i.print.hours)} h` : ''}` : ''}</div>
       ${i.why ? `<div class="t" style="margin-top:4px">${esc(i.why)}</div>` : ''}
-      <div class="btns"><span class="ideafb"><button class="${i.vote === 'yes' ? 'on' : ''}" data-vote="${i.id}" data-v="yes">👍 My style</button><button class="${i.vote === 'no' ? 'on' : ''}" data-vote="${i.id}" data-v="no">👎 Not me</button></span><button data-meshy="${i.id}">Copy Meshy prompt</button><button data-gig="${i.id}">Make it a gig</button><button class="ghost" data-forget="${i.id}">✕</button></div>
+      <div class="btns"><span class="ideafb"><button class="${i.vote === 'yes' ? 'on' : ''}" data-vote="${i.id}" data-v="yes">👍 My style</button><button class="${i.vote === 'no' ? 'on' : ''}" data-vote="${i.id}" data-v="no">👎 Not me</button></span><button data-meshy="${i.id}">Copy Meshy prompt</button><button data-gig="${i.id}">Make it a gig</button><button class="ghost" data-forget="${i.id}">🗑 Delete</button></div>
     </div></div></div>`).join('') || '<div class="card"><div class="t">No ideas yet. Hit "Pitch me ideas".</div></div>';
 }
-async function loadIdeas() { ideas = await items('jar_ideas'); renderIdeas(); }
+async function loadIdeas() {
+  ideas = await items('jar_ideas'); renderIdeas();
+  const nopes = ideas.filter((i) => i.vote === 'no').length;
+  $('ideaTools').innerHTML = ideas.length ? `<button class="ghost" id="delNopes" ${nopes ? '' : 'disabled'}>🗑 Delete all 👎 (${nopes})</button><button class="ghost" id="delUnrated">🗑 Delete all unrated (${ideas.filter((i) => !i.vote).length})</button>` : '';
+}
+// Deleted ideas you disliked are still remembered (names only) so Shadow keeps steering away from them
+async function forgetIdeas(list) {
+  const no = list.filter((i) => i.vote === 'no').map((i) => i.name);
+  if (no.length) await saveSettings({ bizIdeaNo: [...new Set([...(settings.bizIdeaNo || []), ...no])].slice(-150) }).catch(() => {});
+  for (const i of list) await delItem(i.id);
+  note(`Deleted ${list.length} idea${list.length === 1 ? '' : 's'}.`); loadIdeas();
+}
 $('pitch').onclick = async () => {
   const b = $('pitch'); b.disabled = true; b.textContent = 'Shadow is sketching… (about 30 s)';
   try {
@@ -514,6 +525,13 @@ $('pitch').onclick = async () => {
   } catch (err) { note(`Ideas: ${err.message}`); }
   finally { b.disabled = false; b.textContent = 'Pitch me ideas'; }
 };
+$('ideaTools').addEventListener('click', async (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  const list = b.id === 'delNopes' ? ideas.filter((i) => i.vote === 'no') : b.id === 'delUnrated' ? ideas.filter((i) => !i.vote) : [];
+  if (!list.length) return;
+  if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = `Tap again to delete ${list.length}`; return; }
+  b.disabled = true; await forgetIdeas(list);
+});
 $('ideaList').addEventListener('click', async (e) => {
   const v = e.target.closest('[data-vote]');
   if (v) { const idea = ideas.find((x) => x.id === v.dataset.vote), vote = idea.vote === v.dataset.v ? null : v.dataset.v; await patchItem(idea.id, { vote }); idea.vote = vote; renderIdeas(); note(vote ? 'Noted. He learns from this next batch.' : 'Cleared.'); return; }
@@ -522,7 +540,7 @@ $('ideaList').addEventListener('click', async (e) => {
   if (!idea) return;
   if (m) (navigator.clipboard?.writeText(idea.meshy || idea.name) || Promise.reject()).then(() => note('Meshy prompt copied. Paste it in Meshy.')).catch(() => note(idea.meshy));
   if (g) { await addItem('tasks', { title: `Model the ${idea.name}`, category: 'Business', date: today(), estimateMin: 60, elapsedMs: 0, runningSince: null, done: false }); note('Added to your planner gigs.'); }
-  if (f) { if (!f.dataset.sure) { f.dataset.sure = '1'; f.textContent = 'Sure?'; return; } await delItem(idea.id); loadIdeas(); }
+  if (f) { if (!f.dataset.sure) { f.dataset.sure = '1'; f.textContent = 'Tap again to delete'; return; } await forgetIdeas([idea]); }
 });
 
 // ── My STL library: every design from the SPS STL folder, pre-sliced for the Bambu A1 ──
