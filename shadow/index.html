@@ -16,10 +16,10 @@
 <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet" />
 <style>
   :root {
-    --bg: #020203; --bg-glow: #1a0820; --bg-mid: #07040a; --border: #3a1840; --red-dim: #7a1f6c; --red-2: #e021c0; --surface-2: #120914;
-    --text: #f0ecf4; --muted: #9a8aa6; --ink: #12030f; --ink-muted: #4a0f40;
-    --red: #ff2bd6; --cyan: #5ef2ff; --yellow: #f4e600; --violet: #b14bff; --red-glow: rgba(255, 43, 214, 0.35);
-    --red-rgb: 255, 43, 214; --cyan-rgb: 94, 242, 255; --yellow-rgb: 244, 230, 0; --panel-rgb: 8, 5, 10; --panel-hi-rgb: 18, 10, 22;
+    --bg: #020203; --bg-glow: #08181c; --bg-mid: #040809; --border: #163840; --red-dim: #1d6a75; --red-2: #2fd6e6; --surface-2: #081214;
+    --text: #ecf4f5; --muted: #84a2a8; --ink: #021316; --ink-muted: #0e4750;
+    --red: #5ef2ff; --cyan: #ff2bd6; --yellow: #f4e600; --violet: #b14bff; --red-glow: rgba(94, 242, 255, 0.35);
+    --red-rgb: 94, 242, 255; --cyan-rgb: 255, 43, 214; --yellow-rgb: 244, 230, 0; --panel-rgb: 8, 5, 10; --panel-hi-rgb: 18, 10, 22;
     --shade-rgb: 0, 0, 0; --yellow-text: var(--yellow);
     --mono: 'Share Tech Mono', ui-monospace, monospace; --body: 'Rajdhani', system-ui, sans-serif;
   }
@@ -793,7 +793,8 @@ async function getSettings() { if (!settingsCache) settingsCache = (await sdb('G
 async function saveSettings(patch) { settingsCache = { ...(settingsCache || {}), ...patch }; return sdb('POST', 'rpc/patch_settings', { p_patch: patch }); }
 
 // ── Colors: same engine as the planner (main, accent, highlight + dark/light); Shadow's default is black with magenta and cyan ──
-const DEFAULT_THEME = { mode: 'dark', main: '#ff2bd6', accent: '#5ef2ff', highlight: '#f4e600' };
+const DEFAULT_THEME = { mode: 'dark', main: '#5ef2ff', accent: '#ff2bd6', highlight: '#f4e600' };
+const OLD_DEFAULT = { mode: 'dark', main: '#ff2bd6', accent: '#5ef2ff', highlight: '#f4e600' }; // earlier default: treat as the new one
 const BUILT_IN = [
   { name: 'Shadow', ...DEFAULT_THEME },
   { name: 'Arasaka', mode: 'dark', main: '#ff3a46', accent: '#5ef2ff', highlight: '#f4e600' },
@@ -824,7 +825,7 @@ function themeVars(t) {
 const sameTheme = (a, b) => ['mode', 'main', 'accent', 'highlight'].every((k) => String(a?.[k]).toLowerCase() === String(b?.[k]).toLowerCase());
 let theme = (() => { try { return JSON.parse(localStorage.getItem('shadow-theme')) || DEFAULT_THEME; } catch { return DEFAULT_THEME; } })();
 function applyTheme(t, save = true) {
-  theme = { ...DEFAULT_THEME, ...t }; const root = document.documentElement, vars = themeVars(theme), isDef = sameTheme(theme, DEFAULT_THEME);
+  theme = { ...DEFAULT_THEME, ...t }; if (sameTheme(theme, OLD_DEFAULT)) theme = { ...DEFAULT_THEME }; const root = document.documentElement, vars = themeVars(theme), isDef = sameTheme(theme, DEFAULT_THEME);
   for (const [k, val] of Object.entries(vars)) { if (isDef) root.style.removeProperty(k); else root.style.setProperty(k, val); }
   try { localStorage.setItem('shadow-theme', JSON.stringify(theme)); if (isDef) localStorage.removeItem('shadow-theme-vars'); else localStorage.setItem('shadow-theme-vars', JSON.stringify(vars)); } catch { /* full */ }
   document.querySelector('meta[name="theme-color"]').setAttribute('content', isDef ? '#020203' : vars['--bg']);
