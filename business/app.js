@@ -110,20 +110,42 @@ function grams(mesh, o) {
   return { grams: cm3 * (FILAMENTS[o.material]?.density || 1.24) * (1 + o.extra / 100), solidCm3: vol / 1000, size: mesh.size.map((d) => d * s * unit) };
 }
 
+// ── Print time on a Bambu Lab A1 (0.4 mm nozzle, PLA, Standard profile) ──
+// Walls/skins print slower than sparse infill; every layer costs travel + retraction time; tiny layers
+// wait for the minimum layer time; each plate starts with heating + auto-leveling.
+const A1 = { bed: 256, startMin: 4.5, wallFlow: 9, infillFlow: 15, layerS: 3.2, perPartLayerS: 1.4, minLayerS: 8 };
+function printTime(mesh, o, n = 1) {
+  const s = o.scale / 100, unit = o.units === 'in' ? 25.4 : o.units === 'cm' ? 10 : 1;
+  const vol = mesh.volume * (s * unit) ** 3, area = mesh.area * (s * unit) ** 2, h = mesh.size[2] * s * unit;
+  const shellT = (o.walls * 0.42 + o.topBottom) / 2, shell = Math.min(vol, area * shellT), infill = Math.max(0, vol - shell) * (o.infill / 100);
+  const layers = Math.max(1, Math.ceil(h / (o.layer || 0.2)));
+  const flowFactor = 0.2 / (o.layer || 0.2) * 0.35 + 0.65;           // thinner layers = more moves for the same plastic
+  const extrudeS = (shell / A1.wallFlow + infill / A1.infillFlow) * flowFactor * (1 + o.extra / 100);
+  const perLayer = Math.max(A1.minLayerS, (extrudeS * n) / layers + A1.layerS + A1.perPartLayerS * (n - 1));
+  return (A1.startMin * 60 + perLayer * layers) / 3600;                 // hours for n copies on one plate
+}
+function perPlate(mesh, o) {
+  const s = o.scale / 100, unit = o.units === 'in' ? 25.4 : o.units === 'cm' ? 10 : 1;
+  const w = mesh.size[0] * s * unit + 6, d = mesh.size[1] * s * unit + 6;
+  return Math.max(1, Math.floor(A1.bed / w) * Math.floor(A1.bed / d));
+}
+const hm = (h) => { const m = Math.round(h * 60); return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`; };
+
 // ── Models tab ──
 let mesh = null, meshName = '';
 const val = (id, d) => { const v = String($(id).value).trim(); const n = Number(v); return v === '' || !Number.isFinite(n) ? d : n; }; // blank = the usual setting
-const optsFromForm = () => ({ infill: val('infill', 20), material: $('mat').value || 'PLA', walls: Math.max(1, val('walls', 2)), topBottom: Math.max(0, val('tb', 0.8)), extra: Math.max(0, val('extra', 3)), scale: Math.max(1, val('scale', 100)), units: $('units').value || 'mm' });
+const optsFromForm = () => ({ infill: val('infill', 20), material: $('mat').value || 'PLA', walls: Math.max(1, val('walls', 2)), topBottom: Math.max(0, val('tb', 0.8)), extra: Math.max(0, val('extra', 3)), scale: Math.max(1, val('scale', 100)), units: $('units').value || 'mm', layer: Number($('layer').value) || 0.2 });
 function refreshEstimate() {
   if (!mesh) return;
   const o = optsFromForm(), g = grams(mesh, o);
-  const hours = val('hrs', 0) || Math.round((g.grams / 22) * 10) / 10;
-  $('est').innerHTML = `<div class="big">${g.grams.toFixed(1)} g</div><div class="t">${o.material} · ${o.infill}% infill · ${g.size.map((d) => d.toFixed(1)).join(' × ')} mm · solid volume ${g.solidCm3.toFixed(1)} cm³ · ${mesh.triangles.toLocaleString()} triangles</div>
-    <div class="t">Print time guess ${hours} h per piece (change it below if your slicer says different)</div>`;
-  $('hrs').placeholder = String(hours);
+  const one = printTime(mesh, o, 1), fit = perPlate(mesh, o), plate = printTime(mesh, o, fit);
+  const hours = val('hrs', 0) || Math.round(one * 100) / 100;
+  $('est').innerHTML = `<div class="big">${g.grams.toFixed(1)} g · ${hm(val('hrs', 0) || one)}</div><div class="t">${o.material} · ${o.infill}% infill · ${o.layer} mm layers · ${g.size.map((d) => d.toFixed(1)).join(' × ')} mm · ${mesh.triangles.toLocaleString()} triangles</div>
+    <div class="t">Bambu A1: 1 piece ≈ ${hm(one)} · a full plate of ${fit} ≈ ${hm(plate)} (${hm(plate / fit)} each). Includes ~${A1.startMin} min heat-up and leveling per plate.</div>`;
+  $('hrs').placeholder = hm(one);
   $('saveModel').disabled = false;
 }
-['infill', 'mat', 'walls', 'tb', 'extra', 'scale', 'units', 'hrs'].forEach((id) => $(id).addEventListener('input', refreshEstimate));
+['infill', 'mat', 'walls', 'tb', 'extra', 'scale', 'units', 'hrs', 'layer'].forEach((id) => $(id).addEventListener('input', refreshEstimate));
 $('infill').addEventListener('input', () => { $('infillV').textContent = `${$('infill').value}%`; });
 $('stl').addEventListener('change', async (e) => {
   const f = e.target.files[0]; if (!f) return;
@@ -164,13 +186,14 @@ function drawPreview() {
 $('saveModel').onclick = async () => {
   if (!mesh) return;
   const o = optsFromForm(), g = grams(mesh, o);
-  const hours = val('hrs', 0) || Math.round((g.grams / 22) * 10) / 10;
-  const data = { name: $('mname').value.trim() || meshName || 'Model', grams: Math.round(g.grams * 10) / 10, hours, ...o, size: g.size.map((d) => Math.round(d * 10) / 10), solidCm3: Math.round(g.solidCm3 * 10) / 10, file: meshName, volumeMm3: mesh.volume, areaMm2: mesh.area };
+  const fit = perPlate(mesh, o), one = printTime(mesh, o, 1), plate = printTime(mesh, o, fit);
+  const hours = val('hrs', 0) || Math.round(one * 100) / 100;
+  const data = { name: $('mname').value.trim() || meshName || 'Model', grams: Math.round(g.grams * 10) / 10, hours, perPlate: fit, plateHours: Math.round(plate * 100) / 100, timeBy: val('hrs', 0) ? 'you' : 'A1 estimate', ...o, size: g.size.map((d) => Math.round(d * 10) / 10), solidCm3: Math.round(g.solidCm3 * 10) / 10, file: meshName, volumeMm3: mesh.volume, areaMm2: mesh.area };
   try { await addItem('models', data); note(`Saved ${data.name}: ${data.grams} g.`); $('mname').value = ''; await loadModels(); renderQuoteModels(); } catch (err) { note(err.message); }
 };
 async function loadModels() {
   models = await items('models');
-  $('modelList').innerHTML = models.length ? models.map((m) => `<div class="row2"><span><b>${esc(m.name)}</b><div class="t">${m.grams} g · ${esc(m.material)} ${m.infill}% · ${m.hours} h · ${(m.size || []).join(' × ')} mm</div></span>
+  $('modelList').innerHTML = models.length ? models.map((m) => `<div class="row2"><span><b>${esc(m.name)}</b><div class="t">${m.grams} g · ${hm(m.hours)} each${m.perPlate ? ` · plate of ${m.perPlate} ≈ ${hm(m.plateHours)}` : ''} · ${esc(m.material)} ${m.infill}% · ${(m.size || []).join(' × ')} mm</div></span>
     <span class="acts"><button data-quote="${m.id}">Quote</button><button class="ghost" data-del="${m.id}">✕</button></span></div>`).join('')
     : '<div class="t">No models yet. Upload an STL above.</div>';
 }
@@ -189,7 +212,7 @@ function renderQuoteModels() {
 }
 function fillFromModel() {
   const m = models.find((x) => x.id === $('qmodel').value);
-  if (m) { $('qgrams').value = m.grams; $('qhrs').value = m.hours; $('qmat').value = m.material in FILAMENTS ? m.material : 'PLA'; }
+  if (m) { $('qgrams').value = m.grams; $('qhrs').value = m.timeBy === 'you' ? m.hours : ''; $('qmat').value = m.material in FILAMENTS ? m.material : 'PLA'; }
   syncPrice();
 }
 function syncPrice() { const u = unitCostOf($('qmat').value); $('qkg').placeholder = u.perKg.toFixed(2); $('qkgFrom').textContent = `($/kg from ${u.from})`; }
@@ -198,7 +221,11 @@ $('qmat').addEventListener('change', () => { syncPrice(); calc(); });
 let lastQuote = null;
 function calc() {
   const g = val('qgrams', 0), qty = Math.max(1, Math.round(val('qqty', 1))), waste = Math.max(0, val('qwaste', 5));
-  const perKg = val('qkg', 0) || unitCostOf($('qmat').value).perKg, hrs = val('qhrs', 0) || Math.round((g / 22) * 10) / 10, rate = Math.max(0, val('qrate', 1.5));
+  const mdl = models.find((x) => x.id === $('qmodel').value);
+  // machine time: full plates on the A1 when we know the model, else hours each × pieces
+  let hrsTotal;
+  if (!val('qhrs', 0) && mdl?.perPlate && mdl.plateHours) { const full = Math.floor(qty / mdl.perPlate), rest = qty % mdl.perPlate; hrsTotal = full * mdl.plateHours + (rest ? mdl.hours + (mdl.plateHours - mdl.hours) * ((rest - 1) / Math.max(1, mdl.perPlate - 1)) : 0); }
+  const perKg = val('qkg', 0) || unitCostOf($('qmat').value).perKg, hrs = hrsTotal !== undefined ? hrsTotal / qty : (val('qhrs', 0) || Math.round((g / 22) * 10) / 10), rate = Math.max(0, val('qrate', 1.5));
   const extras = Math.max(0, val('qextra', 0)), markup = Math.max(0, val('qmark', 150)), setup = Math.max(0, val('qsetup', 0));
   if (!g) { $('qout').innerHTML = '<div class="t">Pick a model or enter grams per piece.</div>'; lastQuote = null; return; }
   const totalG = g * qty * (1 + waste / 100), mat = (totalG / 1000) * perKg, mach = hrs * qty * rate, ext = extras * qty;
@@ -208,7 +235,7 @@ function calc() {
   $('qout').innerHTML = `<div class="grid2">
       <div class="stat"><b>Filament used</b><span>${totalG >= 1000 ? `${(totalG / 1000).toFixed(2)} kg` : `${Math.round(totalG)} g`}</span><i>${g} g × ${qty}${waste ? ` + ${waste}% waste` : ''}</i></div>
       <div class="stat"><b>Material cost</b><span>${money(mat)}</span><i>${money(perKg)}/kg ${esc($('qmat').value)}</i></div>
-      <div class="stat"><b>Machine time</b><span>${(hrs * qty).toFixed(1)} h</span><i>${money(mach)} at ${money(rate)}/h</i></div>
+      <div class="stat"><b>Machine time</b><span>${hm(hrs * qty)}</span><i>${money(mach)} at ${money(rate)}/h${hrsTotal !== undefined ? ` · ${Math.ceil(qty / mdl.perPlate)} plate${Math.ceil(qty / mdl.perPlate) > 1 ? 's' : ''} on the A1` : ''}</i></div>
       <div class="stat"><b>Your cost</b><span>${money(cost)}</span><i>${ext || setup ? `incl. ${money(ext + setup)} extras/setup` : 'material + machine'}</i></div>
     </div>
     <div class="price"><div><b>Charge</b><span>${money(price)}</span></div><div><b>Per piece</b><span>${money(price / qty)}</span></div><div><b>Profit</b><span>${money(price - cost)}</span></div></div>`;

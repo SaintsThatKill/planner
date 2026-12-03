@@ -259,12 +259,13 @@
           <label class="f">Top/bottom mm (optional)<input id="tb" type="number" inputmode="decimal" min="0" step="0.1" placeholder="0.8 (usual)"></label>
           <label class="f">Supports / brim % (optional)<input id="extra" type="number" inputmode="decimal" min="0" placeholder="3 (usual)"></label>
           <label class="f">Scale % (optional)<input id="scale" type="number" inputmode="decimal" min="1" placeholder="100"></label>
+          <label class="f">Layer height<select id="layer"><option value="0.12">0.12 fine</option><option value="0.16">0.16 optimal</option><option value="0.2" selected>0.20 standard</option><option value="0.24">0.24 draft</option><option value="0.28">0.28 extra draft</option></select></label>
           <label class="f">File units<select id="units"><option value="mm">mm</option><option value="cm">cm</option><option value="in">inches</option></select></label>
-          <label class="f">Print hours each (optional)<input id="hrs" type="number" inputmode="decimal" min="0" step="0.1" placeholder="auto"></label>
+          <label class="f">Your slicer's hours (optional)<input id="hrs" type="number" inputmode="decimal" min="0" step="0.1" placeholder="auto"></label>
           <label class="f" style="grid-column:1/-1">Name<input id="mname" placeholder="e.g. Car stash jar"></label>
         </div>
         <button class="primary" id="saveModel" disabled style="width:100%">Save model</button>
-        <div class="t" style="margin-top:6px">Only the file is needed. Anything left blank uses the usual settings (2 walls, 0.8 mm top/bottom, 20% infill, PLA). Grams are an estimate (solid shell + infill). If your slicer shows a number, compare the two once and nudge Supports % to match.</div>
+        <div class="t" style="margin-top:6px">Times are for a Bambu Lab A1 (0.4 mm nozzle, Standard profile). Only the file is needed. Anything left blank uses the usual settings (2 walls, 0.8 mm top/bottom, 20% infill, PLA). Grams are an estimate (solid shell + infill). If your slicer shows a number, compare the two once and nudge Supports % to match.</div>
       </div>
       <div class="card"><h2>Saved models</h2><div id="modelList"></div></div>
     </section>
@@ -308,6 +309,6 @@
   const tick = (now) => { const t = now - t0; if (t > 7000) ready = true; const e = 1 - Math.pow(1 - Math.min(t / 1800, 1), 2), p = ready ? e : Math.min(e, 0.92); bar.style.width = `${Math.max(4, p * 100)}%`; pct.textContent = `${Math.round(p * 100)}%`; if (p >= 1) { setTimeout(() => el.classList.add('leaving'), 150); setTimeout(() => el.remove(), 750); return; } requestAnimationFrame(tick); };
   requestAnimationFrame(tick); })();
 </script>
-<script src="app.js?v=3"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>
