@@ -1054,7 +1054,7 @@ const spin = { yaw: 0, vel: 0, dragging: false, lastX: 0, lastT: 0, total: 0, la
   // Every poke or spin annoys him a little; it wears off over time. Push him far enough and he snaps.
   const LIMIT = 5;
   setInterval(() => { spin.annoy = Math.max(0, spin.annoy - 0.08); }, 1000);
-  function annoy(n) { spin.annoy += n; if (spin.annoy >= LIMIT) { spin.annoy = 0; tantrum(); } }
+  function annoy(n) { spin.annoy += n; if (spin.annoy >= LIMIT) { spin.annoy = 0; tantrum(); return true; } return false; }
   function tantrum() {
     spin.lastFit = Date.now();
     document.body.classList.remove('tantrum'); void document.body.offsetWidth; document.body.classList.add('tantrum');
@@ -1084,7 +1084,7 @@ const spin = { yaw: 0, vel: 0, dragging: false, lastX: 0, lastT: 0, total: 0, la
       const r = cv.getBoundingClientRect();
       pokes.push({ x: (e.clientX - r.left) * (W / r.width), y: (e.clientY - r.top) * (H / r.height), t: performance.now() });
       energy = Math.min(1, energy + 0.35); glitch = Math.max(glitch, 0.25);
-      annoy(1);
+      const lvl = spin.annoy; if (!annoy(1)) pokeSay(lvl);
     } else if (Math.abs(spin.vel) > 0.35) annoy(2);   // a hard flick
   };
   cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
@@ -1099,6 +1099,43 @@ const spin = { yaw: 0, vel: 0, dragging: false, lastX: 0, lastT: 0, total: 0, la
     requestAnimationFrame(settle);
   })();
 })();
+
+// ── A word for every poke ("Ah!", "Cut it."), getting snappier the more you poke.
+// Each line is voiced once, then kept on the phone, so pokes are instant and don't cost voice credits again.
+const POKE_LINES = [
+  ['Ah!', 'Hey.', 'Huh?', 'Oi.', 'Hm?'],
+  ['Ow.', 'Cut it.', 'Watch it.', 'Easy.', 'Hands off.'],
+  ['Quit it.', 'Seriously?', 'Stop that.', 'Knock it off.', 'Really, choom?'],
+];
+let pokeBusy = false;
+async function voiceClip(text) {
+  const key = `${location.pathname}voice/${encodeURIComponent(text)}`;
+  try { const c = await caches.open('shadow-voice'); const hit = await c.match(key); if (hit) return await hit.blob(); } catch { /* no cache */ }
+  const token = await plannerToken(); if (!token) return null;
+  const r = await fetch(`${SHADOW_API.replace(/\/$/, '')}/shadow/tts`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ text }) });
+  if (!r.ok) return null;
+  const blob = await r.blob();
+  try { const c = await caches.open('shadow-voice'); await c.put(key, new Response(blob, { headers: { 'Content-Type': 'audio/mpeg' } })); } catch { /* fine */ }
+  return blob;
+}
+async function pokeSay(level) {
+  if (convo || mode !== 'idle' || pokeBusy) return;          // never talk over a real conversation
+  const set = POKE_LINES[Math.min(POKE_LINES.length - 1, Math.floor(level / 1.6))];
+  const line = set[Math.floor(Math.random() * set.length)];
+  say.textContent = line;
+  pokeBusy = true;
+  try {
+    const blob = await voiceClip(line);
+    if (!blob || convo || mode !== 'idle') return;
+    if (!player) unlockAudio();
+    if (player.src && player.src.startsWith('blob:')) URL.revokeObjectURL(player.src);
+    player.onended = null; player.onerror = null;
+    player.src = URL.createObjectURL(blob);
+    await player.play();
+    glitch = Math.max(glitch, 0.4); energy = Math.min(1, energy + 0.4);
+  } catch { /* stay quiet */ }
+  finally { setTimeout(() => { pokeBusy = false; }, 250); }
+}
 // ── Self-updating: when a new version of Shadow is published, the app reloads itself the next time you open it ──
 (() => {
   const hash = (t) => { let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return h; };
