@@ -109,10 +109,13 @@ function layersOf(mesh, h, k) {   // [{ a: filled mm², p: outline mm }] per lay
   const key = `${h}|${k}`; if (mesh._layers?.key === key) return mesh._layers.v;
   const T = mesh.tri, nt = T.length / 9; let zmin = Infinity, zmax = -Infinity;
   for (let i = 2; i < T.length; i += 3) { if (T[i] < zmin) zmin = T[i]; if (T[i] > zmax) zmax = T[i]; }
-  const n = Math.max(1, Math.ceil(((zmax - zmin) * k) / h)), A = new Float64Array(n), P = new Float64Array(n);
+  const n = Math.max(1, Math.ceil(((zmax - zmin) * k) / h)), A = new Float64Array(n), P = new Float64Array(n), S = new Float64Array(n), OL = new Float64Array(n), OT = new Float64Array(n);
   for (let t = 0; t < nt; t++) {
     const o = t * 9, x = [T[o] * k, T[o + 3] * k, T[o + 6] * k], y = [T[o + 1] * k, T[o + 4] * k, T[o + 7] * k], z = [(T[o + 2] - zmin) * k, (T[o + 5] - zmin) * k, (T[o + 8] - zmin) * k];
     const nx = (y[1] - y[0]) * (z[2] - z[0]) - (z[1] - z[0]) * (y[2] - y[0]), ny = (z[1] - z[0]) * (x[2] - x[0]) - (x[1] - x[0]) * (z[2] - z[0]);
+    const nz = (x[1] - x[0]) * (y[2] - y[0]) - (y[1] - y[0]) * (x[2] - x[0]), side = Math.hypot(nx, ny);
+    // Downward-facing surface: each layer sticks out past the one below. Bambu slows walls that overhang 25%+ of a line.
+    const over = nz < 0 && side > 0 ? (h * -nz) / side / 0.42 : 0, oSpeed = over < 0.25 ? 0 : over < 0.5 ? 50 : over < 0.75 ? 30 : 10;
     const lo = Math.min(z[0], z[1], z[2]), hi = Math.max(z[0], z[1], z[2]);
     for (let L = Math.max(0, Math.floor(lo / h - 0.5)); L < n && (L + 0.5) * h <= hi; L++) {
       const zc = (L + 0.5) * h; if (zc < lo) continue;
@@ -120,11 +123,35 @@ function layersOf(mesh, h, k) {   // [{ a: filled mm², p: outline mm }] per lay
       for (let e = 0; e < 3; e++) { const a2 = e, b2 = (e + 1) % 3; if ((z[a2] - zc) * (z[b2] - zc) < 0) { const f = (zc - z[a2]) / (z[b2] - z[a2]); pts.push(x[a2] + (x[b2] - x[a2]) * f, y[a2] + (y[b2] - y[a2]) * f); } }
       if (pts.length < 4) continue;
       let [x1, y1, x2, y2] = pts; if ((x2 - x1) * -ny + (y2 - y1) * nx < 0) { [x1, y1, x2, y2] = [x2, y2, x1, y1]; }   // outline runs counter-clockwise
-      A[L] += (x1 * y2 - x2 * y1) / 2; P[L] += Math.hypot(x2 - x1, y2 - y1);
+      A[L] += (x1 * y2 - x2 * y1) / 2; const len = Math.hypot(x2 - x1, y2 - y1); P[L] += len; S[L]++; if (oSpeed) { OL[L] += len; OT[L] += len / oSpeed; }
     }
   }
-  const v = Array.from(A, (a, i) => ({ a: Math.abs(a), p: P[i] }));
+  const v = Array.from(A, (a, i) => ({ a: Math.abs(a), p: P[i], s: S[i], ol: OL[i], ot: OT[i] }));
   mesh._layers = { key, v }; return v;
+}
+// Auto supports, the way Bambu Studio adds them: faces tilted less than 30° from flat (threshold angle 30) get held up.
+// Calibrated on a real Bambu A1 slice (tree slim: 2.6 g, ~30 min for a figure overhanging at ~36 mm).
+const SUPPORTS = {
+  none: { label: 'None', fill: 0, layerS: 0 },
+  slim: { label: 'Tree slim', fill: 0.113, layerS: 7 },
+  strong: { label: 'Tree strong', fill: 0.17, layerS: 8 },
+  hybrid: { label: 'Tree hybrid', fill: 0.15, layerS: 7.5 },
+  organic: { label: 'Organic', fill: 0.12, layerS: 7 },
+  normal: { label: 'Normal (grid)', fill: 0.3, layerS: 5 },
+};
+function supportOf(mesh, k, h) {   // { area mm² needing support, cm3 of space under it, layers the supports climb }
+  const key = `${k}|${h}`; if (mesh._sup?.key === key) return mesh._sup.v;
+  const T = mesh.tri; let zmin = Infinity; for (let i = 2; i < T.length; i += 3) if (T[i] < zmin) zmin = T[i];
+  let area = 0, under = 0; const zs = [];
+  for (let o = 0; o < T.length; o += 9) {
+    const ux = T[o + 3] - T[o], uy = T[o + 4] - T[o + 1], uz = T[o + 5] - T[o + 2], wx = T[o + 6] - T[o], wy = T[o + 7] - T[o + 1], wz = T[o + 8] - T[o + 2];
+    const nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx, len = Math.hypot(nx, ny, nz); if (!len) continue;
+    const z = ((T[o + 2] + T[o + 5] + T[o + 8]) / 3 - zmin) * k; if (z < 0.6 || nz / len > -0.866) continue;
+    const pa = (Math.abs(nz) / 2) * k * k; area += pa; under += pa * z; zs.push([z, pa]);
+  }
+  zs.sort((x, y) => x[0] - y[0]); let c = 0, top = 0; for (const [z, pa] of zs) { c += pa; if (c >= area * 0.9) { top = z; break; } }
+  const v = { area, cm3: under / 1000, layers: Math.round(top / h) };
+  mesh._sup = { key, v }; return v;
 }
 function slice(mesh, o) {
   const k = (o.scale / 100) * (o.units === 'in' ? 25.4 : o.units === 'cm' ? 10 : 1), h = o.layer || 0.2;
@@ -135,22 +162,39 @@ function slice(mesh, o) {
   for (let i = 0; i < L.length; i++) {
     const { a, p } = L[i]; if (a < 0.01) { perLayerS.push(0); continue; }
     let lowN = a; for (let j = i - bottom; j <= i + top; j++) { const n2 = j < 0 || j >= L.length ? 0 : L[j].a; if (n2 < lowN) lowN = n2; }
-    const wallA = Math.min(a, p * wallW), rest = a - wallA, skinA = rest * Math.min(1, Math.max(0, (a - lowN) / a)), sparseA = (rest - skinA) * (o.infill / 100);
-    vol += (wallA + skinA + sparseA) * h;
-    const tOuter = p / (capped(A1.outer, 0.42) * A1.accel), tInner = (p * (loops - 1)) / (capped(A1.inner, 0.45) * A1.accel);
+    // Walls are printed as lines with rounded sides (cross-section (w - h)·h + π·h²/4, spaced w - h·(1 - π/4)).
+    // Thin walls (cup and jar sides): the loops from both sides share the wall, so only as many lines as fit get printed.
+    const prof = (w) => (w - h) * h + (Math.PI * h * h) / 4, gap = (w) => w - h * (1 - Math.PI / 4);
+    const thick = (2 * a) / Math.max(p, 1e-6), fullW = gap(0.42) + gap(0.45) * (loops - 1);
+    let wallVol, wallLen, rest;
+    if (thick < 2 * fullW) {
+      const n = Math.max(1, Math.min(2 * loops, Math.floor((thick - 0.42) / gap(0.45)) + 1));
+      wallLen = (n * p) / 2; wallVol = Math.min(a * h, wallLen * prof(0.44)); rest = 0;
+    } else {
+      wallLen = p * loops; wallVol = p * (prof(0.42) + prof(0.45) * (loops - 1)); rest = Math.max(0, a - p * fullW);
+    }
+    const skinA = rest * Math.min(1, Math.max(0, (a - lowN) / a)), sparseA = (rest - skinA) * (o.infill / 100);
+    vol += wallVol + (skinA + sparseA) * h;
+    const outerLen = Math.min(p, wallLen);
+    // Overhanging stretches of every wall loop print at Bambu's overhang speeds instead of full speed
+    const ovF = Math.min(1, L[i].ol / Math.max(p, 1e-6)), ovT = L[i].ol > 0 ? L[i].ot / L[i].ol : 0, loopsN = wallLen / Math.max(p, 1e-6);
+    const tOuter = outerLen * ((1 - ovF) / (capped(A1.outer, 0.42) * A1.accel) + ovF * ovT);
+    const tInner = Math.max(0, wallLen - outerLen) * ((1 - ovF) / (capped(A1.inner, 0.45) * A1.accel) + ovF * ovT);
     const tSkin = skinA / 0.42 / (capped(A1.skin, 0.42) * A1.accel), tSparse = sparseA / 0.45 / (capped(A1.infill, 0.45) * A1.accel);
     perLayerS.push(tOuter + tInner + tSkin + tSparse + A1.layerS * Math.max(0, p / 400 - 1));
   }
-  return { cm3: (vol / 1000) * (1 + o.extra / 100), perLayerS, layers: L.length };
+  const st = SUPPORTS[o.supports] || SUPPORTS.none, sp = st.fill ? supportOf(mesh, k, h) : null;
+  const supCm3 = sp && sp.area > 20 ? sp.cm3 * st.fill : 0, supS = supCm3 ? (supCm3 * 1000) / 5 + sp.layers * st.layerS * Math.min(1, sp.area / 500) : 0;   // small overhangs mean a few thin branches, not a forest
+  return { cm3: (vol / 1000) * (1 + o.extra / 100) + supCm3, supCm3, supS, perLayerS, layers: L.length };
 }
 function grams(mesh, o) {
   const s = slice(mesh, o), k = (o.scale / 100) * (o.units === 'in' ? 25.4 : o.units === 'cm' ? 10 : 1);
   const raw = s.cm3 * (FILAMENTS[o.material]?.density || 1.24);
-  return { grams: raw * (calib().g || 1), rawGrams: raw, solidCm3: (mesh.volume * k ** 3) / 1000, size: mesh.size.map((d) => d * k) };
+  return { grams: raw * (calib().g || 1), supGrams: s.supCm3 * (FILAMENTS[o.material]?.density || 1.24) * (calib().g || 1), rawGrams: raw, solidCm3: (mesh.volume * k ** 3) / 1000, size: mesh.size.map((d) => d * k) };
 }
 function printTime(mesh, o, n = 1, raw = false) {   // hours for n copies on one plate, prep + timelapse included
   const s = slice(mesh, o);
-  let sec = A1.prepMin * 60;
+  let sec = A1.prepMin * 60 + s.supS * n;
   for (const t of s.perLayerS) if (t > 0) sec += Math.max(A1.minLayerS, t * n + A1.layerS + A1.partS * (n - 1)) + (o.timelapse ? A1.lapseS : 0);
   return (sec / 3600) * (raw ? 1 : (calib().t || 1));
 }
@@ -166,19 +210,19 @@ const hm = (h) => { const m = Math.round(h * 60); return m < 60 ? `${m}m` : `${M
 // ── Models tab ──
 let mesh = null, meshName = '';
 const val = (id, d) => { const v = String($(id).value).trim(); const n = Number(v); return v === '' || !Number.isFinite(n) ? d : n; }; // blank = the usual setting
-const optsFromForm = () => ({ infill: val('infill', 20), material: $('mat').value || 'PLA', walls: Math.max(1, val('walls', 2)), topBottom: Math.max(0, val('tb', 1.0)), extra: Math.max(0, val('extra', 0)), scale: Math.max(1, val('scale', 100)), units: $('units').value || 'mm', layer: Number($('layer').value) || 0.2, timelapse: $('lapse').checked });
+const optsFromForm = () => ({ infill: val('infill', 20), material: $('mat').value || 'PLA', walls: Math.max(1, val('walls', 2)), topBottom: Math.max(0, val('tb', 1.0)), extra: Math.max(0, val('extra', 0)), scale: Math.max(1, val('scale', 100)), units: $('units').value || 'mm', layer: Number($('layer').value) || 0.2, timelapse: $('lapse').checked, supports: $('sup').value || 'none' });
 function refreshEstimate() {
   if (!mesh) return;
   const o = optsFromForm(), g = grams(mesh, o);
   const one = printTime(mesh, o, 1), fit = perPlate(mesh, o), plate = printTime(mesh, o, fit);
   const hours = val('hrs', 0) || Math.round(one * 100) / 100;
-  $('est').innerHTML = `<div class="big">${g.grams.toFixed(1)} g · ${hm(val('hrs', 0) || one)}</div><div class="t">${o.material} · ${o.infill}% infill · ${o.layer} mm layers · ${g.size.map((d) => d.toFixed(1)).join(' × ')} mm · ${mesh.triangles.toLocaleString()} triangles</div>
+  $('est').innerHTML = `<div class="big">${g.grams.toFixed(1)} g · ${hm(val('hrs', 0) || one)}</div><div class="t">${o.material} · ${o.infill}% infill · ${o.layer} mm layers · ${g.supGrams ? `${SUPPORTS[o.supports].label.toLowerCase()} supports ${g.supGrams.toFixed(1)} g` : o.supports && o.supports !== 'none' ? 'no supports needed' : 'no supports'} · ${g.size.map((d) => d.toFixed(1)).join(' × ')} mm · ${mesh.triangles.toLocaleString()} triangles</div>
     <div class="t">Bambu A1: 1 piece ≈ ${hm(one)} · a full plate of ${fit} ≈ ${hm(plate)} (${hm(plate / fit)} each). Includes ~6 min prep${o.timelapse ? ' + timelapse' : ''} per plate.${calib().g || calib().t ? ' Tuned to your slicer.' : ''}</div>`;
   $('calRow').hidden = false;
   $('hrs').placeholder = hm(one);
   $('saveModel').disabled = false;
 }
-['infill', 'mat', 'walls', 'tb', 'extra', 'scale', 'units', 'hrs', 'layer', 'lapse'].forEach((id) => $(id).addEventListener('input', refreshEstimate));
+['infill', 'mat', 'walls', 'tb', 'extra', 'scale', 'units', 'hrs', 'layer', 'lapse', 'sup'].forEach((id) => $(id).addEventListener('input', refreshEstimate));
 $('infill').addEventListener('input', () => { $('infillV').textContent = `${$('infill').value}%`; });
 $('stl').addEventListener('change', async (e) => {
   const f = e.target.files[0]; if (!f) return;
@@ -242,7 +286,7 @@ $('saveModel').onclick = async () => {
 };
 async function loadModels() {
   models = await items('models');
-  $('modelList').innerHTML = models.length ? models.map((m) => `<div class="row2"><span><b>${esc(m.name)}</b><div class="t">${m.grams} g · ${hm(m.hours)} each${m.perPlate ? ` · plate of ${m.perPlate} ≈ ${hm(m.plateHours)}` : ''} · ${esc(m.material)} ${m.infill}% · ${(m.size || []).join(' × ')} mm</div></span>
+  $('modelList').innerHTML = models.length ? models.map((m) => `<div class="row2"><span><b>${esc(m.name)}</b><div class="t">${m.grams} g · ${hm(m.hours)} each${m.perPlate ? ` · plate of ${m.perPlate} ≈ ${hm(m.plateHours)}` : ''} · ${esc(m.material)} ${m.infill}%${SUPPORTS[m.supports]?.fill ? ` · ${SUPPORTS[m.supports].label.toLowerCase()} supports` : ''} · ${(m.size || []).join(' × ')} mm</div></span>
     <span class="acts"><button data-quote="${m.id}">Quote</button><button class="ghost" data-del="${m.id}">✕</button></span></div>`).join('')
     : '<div class="t">No models yet. Upload an STL above.</div>';
 }
