@@ -195,7 +195,7 @@ function mark(fx, fy, rx, ry, inside) { // face features: cells that glow instea
 
 // Saint's own model (Meshy "Shadow Wraith"), sampled into 45k surface points with normals.
 let WP = null, WN = null, WCOUNT = 0;
-fetch('wraith-points.bin').then(r => r.arrayBuffer()).then(b => {
+fetch('wraith-points.bin?v=2').then(r => r.arrayBuffer()).then(b => {
   WCOUNT = b.byteLength / 9; WP = new Int16Array(b, 0, WCOUNT * 3); WN = new Int8Array(b, WCOUNT * 6, WCOUNT * 3);
 });
 const K = 375;                      // model units → figure units
@@ -225,7 +225,24 @@ function buildCreature(s) {
       zbuf[i] = Math.min(1, d); lbuf[i] = (nrx * LX + ny * LY + nrz * LZ) * 0.8 + 0.05;
     }
   }
+  // glowing eyes above the grin, slanted down toward the middle; they turn with the head
+  eyeSpots.length = 0;
+  for (const [ex, ey, ez, side] of EYES) {
+    const rx = ex * cy + ez * sy;
+    const [cx, cyy] = P(rx * K, -ey * K + bob - 30);
+    eyeSpots.push([cx, cyy]);
+    const a = 0.05 * K * SC, b = (0.017 + 0.006 * energy) * K * SC, tilt = side * 0.38;
+    const ct = Math.cos(tilt), st = Math.sin(tilt);
+    for (let r = Math.floor((cyy - a) / RH); r <= Math.ceil((cyy + a) / RH); r++) for (let c = Math.floor((cx - a) / CW); c <= Math.ceil((cx + a) / CW); c++) {
+      if (r < 0 || c < 0 || r >= ROWS || c >= COLS) continue;
+      const dx = c * CW - cx, dy = r * RH - cyy, u = (dx * ct + dy * st) / a, v = (-dx * st + dy * ct) / b;
+      const q = u * u + v * v - 0.25 * (u + 1) * v * v; // pointed at the outer corner
+      if (q < 1) { const i = r * COLS + c; glow[i] = 1; zbuf[i] = 1; }
+    }
+  }
 }
+const eyeSpots = [];
+const EYES = [[0.025, 0.535, 0.24, -1], [0.145, 0.535, 0.24, 1]]; // model coords: left eye, right eye
 
 // cyan and red particles drifting around the creature (same as the sphere's)
 const motes = Array.from({ length: 140 }, (_, i) => ({ a: Math.random() * Math.PI * 2, dist: 1.0 + Math.random() * 0.25, spd: (Math.random() < 0.5 ? 1 : -1) * (0.001 + Math.random() * 0.004), red: i % 2 === 0, sz: 1.5 + Math.random() * 2.2, ph: Math.random() * 6, tw: 1 + Math.random() * 3 }));
@@ -252,6 +269,11 @@ function drawShape(s, amp) {
       const sz = 1.3 + z * 1.2;
       sg.fillRect(c * CW + rowShift + (Math.random() - 0.5) * jit, r * RH + (Math.random() - 0.5) * jit * 0.5, sz, sz);
     }
+  }
+  for (const [ex, ey] of eyeSpots) { // soft cyan halo around each eye
+    const rr = (34 + energy * 30) * SC, gr = sg.createRadialGradient(ex, ey, 0, ex, ey, rr);
+    gr.addColorStop(0, `rgba(120,235,255,${0.55 + energy * 0.35})`); gr.addColorStop(1, 'rgba(120,235,255,0)');
+    sg.fillStyle = gr; sg.fillRect(ex - rr, ey - rr, rr * 2, rr * 2);
   }
   for (const p of motes) {
     p.a += p.spd * (1 + energy * 2);
