@@ -269,14 +269,16 @@ vbtn.onclick = () => {
 const pickOne = (xs) => xs[Math.floor(Math.random() * xs.length)];
 function reply(heard) {
   const h = heard.toLowerCase();
-  if (/\b(hi|hey|yo|what.?s up|hello)\b/.test(h)) return pickOne(["Yeah, yeah, I'm here. What do you need, choom?", "Look who finally showed up. Talk to me."]);
-  if (/water|drink|hydrat/.test(h)) return "Forty eight out of sixty four. Go drink something that isn't coffee. Once I'm wired in, I'll log it myself.";
-  if (/gig|task|to ?do|due/.test(h)) return "Three gigs due tomorrow. Knock out the Mylar proof first, the rest can wait. When my brain's hooked up I'll add and close these myself.";
-  if (/bot|btc|bitcoin|market|kalshi|net/.test(h)) return "Bots are up four bucks on paper. Don't buy a yacht. The math engine lands tomorrow, then we find out if they've got real teeth.";
-  if (/ad|instagram|meta|lead|message/.test(h)) return "Your ads with the printer running pull twice the messages. Photos just sit there. Want three new hooks?";
-  if (/thank/.test(h)) return pickOne(["Don't get sentimental on me.", "Yeah, yeah. Anytime."]);
+  if (/\b(hi|hey|yo|what.?s up|hello)\b/.test(h)) return pickOne(["Yeah, yeah, I'm here. What do you need, choom?", "Look who crawled back. Talk to me.", "Still breathing? Good. What's the gig?"]);
+  if (/water|drink|hydrat/.test(h)) return "Forty eight out of sixty four. Drink something that isn't coffee, choom. Once I'm wired in, I'll log it myself.";
+  if (/gig|task|to ?do|due/.test(h)) return "Three gigs due tomorrow. Mylar proof first, the rest can wait. When my brain's hooked up, I'll add and close them myself.";
+  if (/bot|btc|bitcoin|market|kalshi|net\b|trade/.test(h)) return "Bots made four eddies on paper. Don't buy a yacht. Math engine lands tomorrow, then we see if they've got real teeth.";
+  if (/ad|instagram|meta|lead|message/.test(h)) return "Ads with the printer running pulled twice the messages. Photos? Dead weight. Want three new hooks?";
+  if (/workout|gym|train|chrome/.test(h)) return "No training logged today. Chrome doesn't upgrade itself. Go lift something heavy.";
+  if (/how are you|you good/.test(h)) return "Dead, digital, and stuck in your phone. Never better. What do you need?";
+  if (/thank/.test(h)) return pickOne(["Don't get sentimental on me.", "Yeah, yeah. Anytime, choom.", "Preem. Now get back to work."]);
   if (/(bye|that.?s all|later|stop|done|end conversation)/.test(h)) return null;
-  return `"${heard}". Heard you. Right now I'm just the face and the voice. Once the brain's plugged in, I'll actually do something about it.`;
+  return `"${heard}". Heard you. Right now I'm just the face and the voice. Plug in my brain and I'll actually do something about it.`;
 }
 
 let convo = false, rec = null, silenceTimer = null;
@@ -319,7 +321,7 @@ function listen() {
     if (!heard) { endConvo(); speak("Guess that's it. Holler when you need me.", false); return; }
     setMode('thinking');
     const r = reply(heard);
-    setTimeout(() => { if (r === null) { endConvo(); speak('Later, choom.', false); } else speak(r); }, 450);
+    setTimeout(() => { if (r === null) { endConvo(); speak(pickOne(['Later, choom.', 'Delta. Go build something.', 'Catch you on the flip side.']), false); } else speak(r); }, 450);
   }
   rec.onresult = (e) => {
     interimText = '';
@@ -352,9 +354,9 @@ talk.textContent = '◉ Talk to Shadow';
 talk.onclick = () => (convo ? endConvo() : startConvo());
 
 const LINES = [
-  "Evening. Three gigs due tomorrow, water's at forty eight of sixty four, and the bots squeezed four bucks out of the market on paper. Not bad. Not great either.",
-  "Dug through your ads. The ones with the printer actually running pulled twice the messages. Static photos? Dead weight.",
-  "Got a fix waiting on you. Small, tested, and I can roll it back if it bites. Your call.",
+  "Evening, choom. Three gigs due tomorrow, water's at forty eight of sixty four, and the bots made four eddies on paper. Not bad. Not great either.",
+  "Dug through your ads. The ones with the printer running pulled twice the messages. Static photos? Dead weight. Corpo-looking garbage.",
+  "Fix is ready. Small, tested, I can roll it back if it bites. Your call.",
 ];
 let line = 0;
 document.getElementById('speak').onclick = () => { speak(LINES[line], false); line = (line + 1) % LINES.length; };
