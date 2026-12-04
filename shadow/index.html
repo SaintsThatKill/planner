@@ -805,10 +805,14 @@ let outdoor = localStorage.getItem('shadow-outdoor') === '1';
 function showOutdoor() { const b = document.getElementById('outdoorBtn'); if (!b) return; b.classList.toggle('on', outdoor); b.setAttribute('aria-pressed', String(outdoor)); b.textContent = `🌬 Outdoor mode: ${outdoor ? 'on · hold Talk to speak' : 'off'}`; }
 document.getElementById('outdoorBtn').onclick = () => { outdoor = !outdoor; localStorage.setItem('shadow-outdoor', outdoor ? '1' : '0'); showOutdoor(); };
 showOutdoor();
+// ElevenLabs hearing out of credits (401/402): use the iPhone's own speech recognition for the rest of the day
+const todayStr = () => new Date().toLocaleDateString('en-CA');
+const hearOut = () => localStorage.getItem('shadow-hear-out') === todayStr();
 const heardLine = (t) => { const n = document.getElementById('heardLine'); if (n) n.textContent = t ? `heard: “${t}”` : 'heard: nothing'; };
 async function listen(opts = {}) {
   const manual = Boolean(opts.manual);
   if (!convo && !manual) return;
+  if (hearOut() && Rec) { if (manual) return null; voiceNote('Hearing: iPhone (ElevenLabs credits are out)'); return listenPhone(); }
   const token = await plannerToken();
   if (!token || !window.MediaRecorder || !navigator.mediaDevices) return manual ? null : listenPhone();
   let stream = null, micErr = null;
@@ -859,6 +863,12 @@ async function listen(opts = {}) {
       if (manual && !convo) return text ? handleTyped(text) : setMode('idle');
       handleHeard(text);
     } catch (e) {
+      if (/\b40[12]\b|quota|credit/i.test(e.message) && Rec) {
+        localStorage.setItem('shadow-hear-out', todayStr());
+        voiceNote('ElevenLabs hearing is out of credits. Switched to iPhone hearing for today. Say it again.');
+        if (manual && !convo) { setMode('idle'); return; }
+        return listenPhone();
+      }
       voiceNote(`Hearing failed: "${e.message}". Send this to Claude.`);
       if (manual && !convo) { setMode('idle'); return; }
       handleHeard('');
@@ -953,6 +963,7 @@ talk.addEventListener('pointerdown', () => {
   if (convo) return;
   holding = false;
   holdTimer = setTimeout(() => {
+    if (hearOut() && Rec) return;   // iPhone hearing can't do hold-to-talk; a tap starts the conversation instead
     holding = true; unlockAudio();
     if (navigator.mediaDevices && window.MediaRecorder) getMic().catch(() => {});
     try { if (!micCtx) micCtx = new (window.AudioContext || window.webkitAudioContext)(); micCtx.resume(); } catch { /* ok */ }
