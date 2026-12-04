@@ -762,7 +762,8 @@ function renderLibrary() {
   $('libList').innerHTML = list.slice(0, 40).map((d) => {
     const p0 = d.parts[0], dp = defaultPick(d.parts), use = d.parts.filter((_, i) => dp[i]);
     let g20 = use.reduce((s, p) => s + p.est['20'].g, 0), m20 = use.reduce((s, p) => s + p.est['20'].min, 0) - (use.length - 1) * A1.prepMin;
-    const mt = (settings.bizLibMatch || {})[d.id]; if (mt?.rawG && mt?.rawH) { g20 *= mt.g / mt.rawG; m20 *= mt.h / mt.rawH; }
+    const mt = (settings.bizLibMatch || {})[d.id], lr = libRatio();
+    if (mt?.rawG && mt?.rawH) { g20 *= mt.g / mt.rawG; m20 *= mt.h / mt.rawH; } else if (lr) { g20 *= lr.g; m20 *= lr.h; }
     return `<div class="lib" data-lid="${d.id}"><div class="hd"><img src="${p0.thumb}" alt="" loading="lazy"><span><b>${esc(d.name)}</b><small>${esc(d.group)} · ${d.parts.length} part${d.parts.length > 1 ? 's' : ''} · ~${g20.toFixed(0)} g · ${hm(m20 / 60)} · ${money(printCost(g20, m20 / 60, 'PLA').total)} at 20%${mt?.from === 'bambu slicer' ? ' · 🎯 Bambu' : mt ? ' · ✓ matched' : ''}</small></span></div>
       <div class="body" hidden></div></div>`;
   }).join('') + (list.length > 40 ? `<div class="t">${list.length - 40} more. Search to narrow it down.</div>` : '') || '<div class="t">Nothing matches. New designs show up after the next library scan.</div>';
@@ -784,8 +785,9 @@ function libBody(d, box) {
     const lay = sel.map((p) => p.layers || Math.round(p.size[2] / 0.2)), tall = Math.max(...lay);
     tot.h = Math.max(0.05, tot.h - ((sel.length - 1) * A1.prepMin) / 60 - ((lay.reduce((s, x) => s + x, 0) - tall) * A1.lapseS) / 3600);
   }
-  const mt = (settings.bizLibMatch || {})[d.id], raw = { ...tot };
+  const mt = (settings.bizLibMatch || {})[d.id], raw = { ...tot }, lr = libRatio();
   if (mt && mt.rawG && mt.rawH) { tot.g *= mt.g / mt.rawG; tot.h *= mt.h / mt.rawH; }   // you matched this design to Bambu once
+  else if (lr) { tot.g *= lr.g; tot.h *= lr.h; }   // not matched yet: learn from every design you have matched
   const c = printCost(tot.g, tot.h, st.mat), plate = Math.min(...sel.map((p) => p.perPlate || 1));
   const threads = d.parts.flatMap((p) => (p.threads || []).map((t) => `${p.name}: ${t.side} thread Ø${t.majorD}/${t.minorD} mm`));
   box.querySelector('.body').innerHTML = `
@@ -797,7 +799,7 @@ function libBody(d, box) {
     <div class="tot">${sel.length ? `${tot.g.toFixed(1)} g · ${hm(tot.h)} · ${money(c.mat)} filament` : 'Pick at least one part'}</div>
     ${sel.length ? `<div class="t">Printer time separately: ${money(c.mach)} (${hm(tot.h)} at ${money(c.rate)}/hr) · a plate fits ~${plate} sets</div>` : ''}
     ${threads.length ? `<div class="t">${threads.map(esc).join('<br>')}</div>` : ''}
-    <div class="t" style="margin-top:6px">${mt ? `✓ ${mt.from === 'bambu slicer' ? 'Sliced in Bambu Studio' : 'Matched to Bambu'} on ${esc(mt.at || '')} (${mt.g} g · ${hm(mt.h)} for that set).` : 'Off from Bambu? Slice the same parts there and enter its total:'}</div>
+    <div class="t" style="margin-top:6px">${mt ? `✓ ${mt.from === 'bambu slicer' ? 'Sliced in Bambu Studio' : 'Matched to Bambu'} on ${esc(mt.at || '')} (${mt.g} g · ${hm(mt.h)} for that set).` : (lr ? `≈ Adjusted using your ${lr.n} Bambu-matched design${lr.n > 1 ? 's' : ''} (Studio's raw guess ×${lr.g.toFixed(2)} grams). Tap 🎯 for this design's exact numbers.` : 'Off from Bambu? Tap 🎯 for exact numbers, or slice there and enter its total:')}</div>
     <div class="opts"><input data-mg placeholder="Bambu grams" inputmode="decimal" style="width:110px"><input data-mt placeholder="time e.g. 1h16m" style="width:130px"><button class="ghost" data-lmatch="1">${mt ? 'Re-match' : 'Match'}</button>${mt ? '<button class="ghost" data-lunmatch="1">Clear</button>' : ''}</div>
     <div class="opts"><button data-lbambu="1">🎯 Bambu exact numbers</button><input type="file" data-lfile multiple accept=".stl,.3mf,.obj" hidden><span class="t" data-lbst>Pick this design's STL files and Bambu Studio slices them for real.</span></div>
     <div class="btns" style="margin-top:6px"><button class="primary" data-lquote="1">Quote this</button><button data-lsave="1">Save to my models</button><button data-lpath="1">Copy file location</button></div>
@@ -1355,3 +1357,11 @@ document.addEventListener('click', (e) => {
   $('imSt').textContent = `“${b.dataset.fimg}” is ready. Pick a saved prompt (or "No saved prompt" to write your own), type the details, tap Create.`;
   $('imText').scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => $('imText').focus(), 400);
 }, true);
+
+// What Bambu usually says vs Studio's own estimate, learned from every design you've matched (median, so one odd part can't skew it)
+function libRatio() {
+  const ms = Object.values(settings.bizLibMatch || {}).filter((m) => m.rawG > 0 && m.rawH > 0 && m.g > 0 && m.h > 0);
+  if (!ms.length) return null;
+  const med = (xs) => { const s = [...xs].sort((x, y) => x - y), i = Math.floor(s.length / 2); return s.length % 2 ? s[i] : (s[i - 1] + s[i]) / 2; };
+  return { g: med(ms.map((m) => m.g / m.rawG)), h: med(ms.map((m) => m.h / m.rawH)), n: ms.length };
+}
