@@ -215,6 +215,29 @@
   .pchat textarea { width: 100%; font-size: 16px; }
   .pchat .row3 { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; } .pchat .row3 button { flex: 1; }
   .newdot { color: var(--cyan); font: .72rem var(--mono); }
+  .imbar { display: flex; gap: 6px; } .imbar select { flex: 1; min-width: 0; font-size: 16px; }
+  .imthread { display: flex; flex-direction: column; gap: 10px; margin: 10px 0; max-height: 70vh; overflow-y: auto; }
+  .imu { align-self: flex-end; max-width: 88%; border: 1px solid var(--border); padding: 8px 10px; font-size: .9rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .imu small, .ima small { display: block; font: .68rem var(--mono); color: var(--muted); }
+  .ima { align-self: stretch; }
+  .imgs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; } .imgs.one { grid-template-columns: 1fr; }
+  .imcell { position: relative; background: #0b0b0b; border: 1px solid var(--border); }
+  .imcell img { width: 100%; display: block; object-fit: cover; cursor: zoom-in; }
+  .imcell img.r4x5 { aspect-ratio: 4 / 5; } .imcell img.rsquare { aspect-ratio: 1; } .imcell img.rwide { aspect-ratio: 3 / 2; }
+  .imcell .acts2 { display: flex; gap: 4px; padding: 4px; flex-wrap: wrap; } .imcell .acts2 button { flex: 1; padding: 6px 4px; font-size: .75rem; min-width: 0; }
+  .imprompt { font: .72rem var(--mono); color: var(--muted); white-space: pre-wrap; margin-top: 4px; }
+  .imcompose textarea, .imcompose input { width: 100%; font-size: 16px; }
+  .imopts { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; } .imopts select, .imopts input[list] { flex: 1 1 140px; font-size: 16px; min-width: 0; }
+  .imchk { display: flex; gap: 6px; align-items: center; font: .78rem var(--mono); text-transform: none; letter-spacing: 0; }
+  .imattach { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
+  .imattach span { position: relative; } .imattach img { width: 56px; height: 56px; object-fit: cover; border: 1px solid var(--border); display: block; }
+  .imattach b { position: absolute; top: -6px; right: -6px; background: var(--red); color: #000; border-radius: 50%; width: 20px; height: 20px; font-size: 12px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+  .imattach em { font: .7rem var(--mono); color: var(--cyan); align-self: center; }
+  .artgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(80px, 1fr)); gap: 6px; margin-top: 8px; }
+  .artgrid span { position: relative; } .artgrid img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; border: 1px solid var(--border); }
+  .artgrid b { position: absolute; top: 2px; right: 2px; background: rgba(0,0,0,.7); color: #fff; width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; cursor: pointer; font-size: 12px; }
+  .ipitem { display: flex; justify-content: space-between; gap: 6px; align-items: flex-start; border-top: 1px dashed var(--border); padding: 6px 0; }
+  .ipitem small { display: block; color: var(--muted); font: .72rem var(--mono); white-space: pre-wrap; max-height: 4.5em; overflow: hidden; }
   .notifbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: .8rem; color: var(--muted); border: 1px dashed var(--border); padding: 8px 10px; margin: -4px 0 12px; } .notifbar span { flex: 1 1 200px; } .notifbar button { padding: 6px 10px; clip-path: none; font-size: .7rem; }
   .refgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; margin-top: 6px; }
   .ref { position: relative; border: 1px solid var(--border); background: #111; aspect-ratio: 1; overflow: hidden; }
@@ -280,7 +303,7 @@
   <div class="wrap">
     <div class="top"><h1 class="glitch" data-text="Saints//Studio"><span class="flowtext">Saints//Studio</span></h1><div class="sys"><a href="../" style="color:var(--muted);font-size:.7rem">PLANNER</a> · <a href="../shadow/" style="color:var(--muted);font-size:.7rem">SHADOW</a></div></div>
     <form id="login" hidden><div class="t">Sign in with your planner login</div><input type="email" id="em" placeholder="email" autocomplete="username" required><input type="password" id="pw" placeholder="password" autocomplete="current-password" required><button class="primary">Sign in</button></form>
-    <div class="tabs"><button data-tab="quote">Quote</button><button data-tab="library">Library</button><button data-tab="models">Models</button><button data-tab="supplies">Supplies</button><button data-tab="proofs">Proofs</button><button data-tab="ideas">Ideas</button><button data-tab="names">Names</button></div>
+    <div class="tabs"><button data-tab="quote">Quote</button><button data-tab="library">Library</button><button data-tab="models">Models</button><button data-tab="supplies">Supplies</button><button data-tab="proofs">Proofs</button><button data-tab="ideas">Ideas</button><button data-tab="names">Names</button><button data-tab="images">Images</button></div>
     <div class="notifbar" id="notifBar" hidden><span>🔔 Get proof approvals and Studio alerts as <b>Studio</b> notifications on this phone.</span><button id="notifOn">Turn on</button><button class="ghost" id="notifX">✕</button></div>
 
     <section id="tab-quote">
@@ -406,6 +429,42 @@
       <div class="btns" id="ideaTools" style="margin:6px 0"></div>
       <div id="ideaList"></div>
     </section>
+    <section id="tab-images" hidden>
+      <div class="card"><h2>Image Studio</h2>
+        <div class="imbar"><select id="imChat"></select><button class="ghost" id="imNew">+ New</button><button class="ghost" id="imDelChat" title="Delete this chat">🗑</button></div>
+        <div id="imThread" class="imthread"><div class="t">Describe a logo or a 4×5 design. Pick a strain name and one of your saved prompts, and it writes the full prompt for you in your style. Tap a result to zoom, ✏️ to change it.</div></div>
+        <div class="imcompose">
+          <div id="imAttach" class="imattach"></div>
+          <textarea id="imText" rows="3" placeholder="e.g. logo with chrome letters, purple smoke, cartoon frog mascot"></textarea>
+          <div class="imopts">
+            <select id="imSize" title="Size"><option value="square">Logo 1:1</option><option value="4x5">4×5 design</option><option value="wide">Wide 3:2</option></select>
+            <input id="imName" list="imNames" placeholder="Strain name (optional)" autocomplete="off"><datalist id="imNames"></datalist>
+            <select id="imPrompt" title="Your saved prompt"><option value="">No saved prompt</option></select>
+            <select id="imN" title="How many"><option value="1">1 image</option><option value="2">2 images</option><option value="4">4 images</option></select>
+            <select id="imQ" title="Quality"><option value="high">High quality</option><option value="medium">Medium (cheaper)</option></select>
+            <label class="imchk"><input type="checkbox" id="imStyle" checked> My style</label>
+            <label class="imchk"><input type="checkbox" id="imStyleRefs"> Show it 3 of my pieces</label>
+            <label class="imchk"><input type="checkbox" id="imRaw"> Use my words exactly</label>
+          </div>
+          <div class="btns"><button class="ghost" id="imAdd">📎 Add image</button><input type="file" id="imFile" accept="image/*,.procreate" multiple hidden><button class="primary" id="imGo">Create</button></div>
+          <div class="t" id="imSt"></div>
+        </div>
+      </div>
+      <div class="card"><h2>My prompts</h2>
+        <div class="t">The prompts that always work for you. Use {name} where the strain name goes and {request} for what you type in the chat.</div>
+        <div id="ipList"></div>
+        <input id="ipTitle" placeholder="Name it, e.g. Mylar 4x5 front" style="width:100%;margin-top:8px">
+        <textarea id="ipText" rows="4" placeholder="Paste your prompt…" style="width:100%;margin-top:6px"></textarea>
+        <div class="btns"><button class="primary" id="ipSave">Save prompt</button><button class="ghost" id="ipCancel" hidden>Cancel edit</button></div>
+      </div>
+      <div class="card"><h2>My art · style</h2>
+        <div class="t">Add your own pieces: PNG/JPG exports or .procreate files (it reads the preview inside). Then tap Learn my style. Every image after that follows it.</div>
+        <div class="btns"><button class="ghost" id="artAdd">＋ Add my art</button><input type="file" id="artFile" accept="image/*,.procreate" multiple hidden><button class="primary" id="artLearn">🧠 Learn my style</button></div>
+        <div class="t" id="artSt"></div>
+        <div id="artGrid" class="artgrid"></div>
+        <div id="artProfile" class="t" style="white-space:pre-wrap;margin-top:8px"></div>
+      </div>
+    </section>
     <section id="tab-names" hidden>
       <div class="card"><h2>Flavor names · Mylar drops</h2>
         <div class="fg"><label class="f">Mix this…<input id="fnA" placeholder="strain names"></label>
@@ -440,6 +499,6 @@
 </script>
 <script src="zip.js?v=1"></script>
 <script src="zoom.js?v=1"></script>
-<script src="app.js?v=30"></script>
+<script src="app.js?v=31"></script>
 </body>
 </html>

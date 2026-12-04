@@ -66,7 +66,7 @@ $('login').addEventListener('submit', async (e) => {
 });
 
 // ── Tabs ──
-const TABS = ['quote', 'library', 'models', 'supplies', 'proofs', 'ideas', 'names'];
+const TABS = ['quote', 'library', 'models', 'supplies', 'proofs', 'ideas', 'names', 'images'];
 function show(tab) {
   for (const t of TABS) { $(`tab-${t}`).hidden = t !== tab; document.querySelector(`[data-tab="${t}"]`).classList.toggle('active', t === tab); }
   try { localStorage.setItem('biz-tab', tab); } catch { /* fine */ }
@@ -1118,7 +1118,7 @@ async function loadAll() {
     if (d.waste) $('qwaste').value = d.waste; if (d.rate) $('qrate').value = d.rate; if (d.markup) $('qmark').value = d.markup; $('qmachOn').checked = Boolean(d.machOn);
     [materials, orders] = await Promise.all([items('materials'), items('orders')]);
     await loadModels(); renderQuoteModels(); syncPrice(); calc(); renderSupplies(); renderProofOrders();
-    loadQuotes(); loadProofs(); loadIdeas(); loadStyle(); loadFlavors(); loadLibrary();
+    loadQuotes(); loadProofs(); loadIdeas(); loadStyle(); loadFlavors().then(renderImNames).catch(() => {}); loadLibrary(); loadImages().catch(() => {});
     const low = stock().filter((r) => r.bought > 0 && r.pct <= 0.15);
     if (low.length) note(`Running low: ${low.map((r) => r.type).join(', ')}. Check Supplies.`);
   } catch (err) { note(err.message); }
@@ -1157,3 +1157,171 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { up
   let mine = null; latest().then((h) => { mine = h; });
   document.addEventListener('visibilitychange', async () => { if (document.visibilityState !== 'visible' || mine === null) return; const now = await latest(); if (now !== mine) location.reload(); });
 })();
+
+// ── Image Studio: ChatGPT-style image chats on your OpenAI key ──
+let imChats = [], imCur = null, imPrompts = [], imArt = [], imRefs = [], imEditOf = null, ipEditing = null;
+const imUrl = new Map();   // storage path -> object URL (the bucket is private)
+async function imSrc(path) { if (!imUrl.has(path)) imUrl.set(path, getFile(path).then((b) => URL.createObjectURL(b)).catch(() => '')); return imUrl.get(path); }
+// Shrink photos before upload (faster, and the style reader has a size limit)
+async function shrink(blob, max = 1600) {
+  try {
+    const bmp = await createImageBitmap(blob); const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    return await new Promise((r) => c.toBlob(r, 'image/png'));
+  } catch { return blob; }
+}
+// A .procreate file is a zip with a preview picture inside (QuickLook/Thumbnail.png)
+async function procreatePreview(file) {
+  const buf = await file.arrayBuffer(), u8 = new Uint8Array(buf), dv = new DataView(buf);
+  let e = u8.length - 22; while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw new Error('not a Procreate file');
+  let p = dv.getUint32(e + 16, true); const count = dv.getUint16(e + 10, true);
+  for (let i = 0; i < count; i++) {
+    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true), nlen = dv.getUint16(p + 28, true), xlen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true), off = dv.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(u8.subarray(p + 46, p + 46 + nlen)); p += 46 + nlen + xlen + clen;
+    if (!/QuickLook\/Thumbnail\.(png|jpe?g)$/i.test(name)) continue;
+    const lnl = dv.getUint16(off + 26, true), lxl = dv.getUint16(off + 28, true), data = u8.slice(off + 30 + lnl + lxl, off + 30 + lnl + lxl + csize);
+    if (method === 0) return new Blob([data], { type: 'image/png' });
+    return new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob().then((b) => new Blob([b], { type: 'image/png' }));
+  }
+  throw new Error('no preview inside');
+}
+const asImage = async (f) => (/\.procreate$/i.test(f.name) ? procreatePreview(f) : f);
+
+async function loadImages() {
+  try { const c = await fetch(`${API}/shadow/image-config`, { headers: { Authorization: `Bearer ${await plannerToken()}` } }).then((r) => r.json()); if (!c.on) $('imSt').textContent = 'Add OPENAI_API_KEY in Railway Variables to turn this on.'; } catch { /* offline */ }
+  [imChats, imPrompts, imArt] = await Promise.all([items('image_chats'), items('image_prompts'), items('art_refs')]);
+  imChats.sort((x, y) => String(y.updated || y.createdAt).localeCompare(String(x.updated || x.createdAt)));
+  renderImChats(); renderImPrompts(); renderArt(); renderImNames();
+}
+function renderImNames() { $('imNames').innerHTML = [...new Set((fnKept || []).map((n) => n.name))].map((n) => `<option value="${esc(n)}">`).join(''); }
+function renderImChats() {
+  $('imChat').innerHTML = `<option value="">New chat</option>${imChats.map((c) => `<option value="${c.id}" ${c.id === imCur ? 'selected' : ''}>${esc(c.title || 'Untitled')}</option>`).join('')}`;
+  renderImThread();
+}
+async function renderImThread() {
+  const c = imChats.find((x) => x.id === imCur), box = $('imThread');
+  if (!c) { box.innerHTML = '<div class="t">New chat. Describe a logo or a 4×5 design. Pick a strain name and one of your saved prompts, and it writes the full prompt in your style. Tap a result to zoom, ✏️ to change it.</div>'; return; }
+  box.innerHTML = (c.msgs || []).map((m, i) => (m.role === 'user'
+    ? `<div class="imu"><small>You${m.name ? ` · ${esc(m.name)}` : ''}${m.editOf ? ' · editing' : ''}${m.refs?.length ? ` · ${m.refs.length} ref` : ''}</small>${esc(m.text)}</div>`
+    : `<div class="ima"><div class="imgs ${m.images.length === 1 ? 'one' : ''}">${m.images.map((p, j) => `<div class="imcell"><img class="r${m.size}" data-imv="${esc(p)}" data-size="${m.size}" alt=""><div class="acts2"><button data-imedit="${esc(p)}">✏️ Edit</button><button data-imref="${esc(p)}">📎 Ref</button><button data-imsave="${esc(p)}" data-size="${m.size}">⬇</button><button data-improof="${esc(p)}" title="Send as a proof">📨</button></div></div>`).join('')}</div>
+       <button class="ghost" data-imshow="${i}" style="margin-top:4px;font-size:.72rem">Show prompt</button><div class="imprompt" hidden data-impr="${i}">${esc(m.prompt || '')}</div></div>`)).join('');
+  for (const img of box.querySelectorAll('img[data-imv]')) imSrc(img.dataset.imv).then((u) => { img.src = u; });
+  box.scrollTop = box.scrollHeight;
+}
+function renderImAttach() {
+  $('imAttach').innerHTML = [imEditOf ? `<span><img data-ath="${esc(imEditOf)}"><b data-imx="edit">✕</b></span><em>✏️ editing this one</em>` : '', ...imRefs.map((p, i) => `<span><img data-ath="${esc(p)}"><b data-imx="${i}">✕</b></span>`)].join('');
+  for (const img of $('imAttach').querySelectorAll('img[data-ath]')) imSrc(img.dataset.ath).then((u) => { img.src = u; });
+}
+function renderImPrompts() {
+  const cur = $('imPrompt').value;
+  $('imPrompt').innerHTML = `<option value="">No saved prompt</option>${imPrompts.map((p) => `<option value="${p.id}">${esc(p.title)}</option>`).join('')}`;
+  $('imPrompt').value = imPrompts.some((p) => p.id === cur) ? cur : (imPrompts.find((p) => p.id === settings.bizImPrompt) ? settings.bizImPrompt : '');
+  $('ipList').innerHTML = imPrompts.length ? imPrompts.map((p) => `<div class="ipitem"><span><b>${esc(p.title)}</b><small>${esc(p.text)}</small></span><span style="display:flex;gap:4px"><button class="ghost" data-ipedit="${p.id}">Edit</button><button class="ghost" data-ipdel="${p.id}">🗑</button></span></div>`).join('') : '<div class="t">No saved prompts yet.</div>';
+}
+function renderArt() {
+  $('artGrid').innerHTML = imArt.map((a) => `<span><img data-ath="${esc(a.view)}" alt="${esc(a.name || '')}"><b data-artdel="${a.id}">✕</b></span>`).join('');
+  for (const img of $('artGrid').querySelectorAll('img[data-ath]')) imSrc(img.dataset.ath).then((u) => { img.src = u; });
+  const s = settings.bizArtStyle;
+  $('artProfile').textContent = s?.profile ? `Your style (from ${s.pieces} pieces):\n${s.profile}` : '';
+  $('artSt').textContent = imArt.length ? `${imArt.length} piece${imArt.length > 1 ? 's' : ''} added.` : '';
+}
+// Download: 4×5 is cut from the tall image so the file is exactly 4:5
+async function imDownload(path, size) {
+  let blob = await getFile(path);
+  if (size === '4x5') {
+    const bmp = await createImageBitmap(blob), h = Math.round(bmp.width * 1.25), c = document.createElement('canvas');
+    c.width = bmp.width; c.height = h; c.getContext('2d').drawImage(bmp, 0, Math.round((bmp.height - h) / 2), bmp.width, h, 0, 0, bmp.width, h);
+    blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+  }
+  await saveBlob(blob, `${safeName($('imName').value || 'design')}-${size}.png`);
+}
+function imView(path) {
+  const box = document.createElement('div'); box.className = 'pview';
+  box.innerHTML = '<div class="pvtop"><span>Pinch or use the buttons to zoom</span><button>✕</button></div><div class="pvbig"><img alt=""></div>';
+  document.body.appendChild(box); box.querySelector('button').onclick = () => box.remove();
+  const img = box.querySelector('img'); imSrc(path).then((u) => { img.src = u; }); makeZoom(box.querySelector('.pvbig'), img);
+}
+
+$('imChat').onchange = () => { imCur = $('imChat').value || null; imEditOf = null; renderImAttach(); renderImThread(); };
+$('imNew').onclick = () => { imCur = null; imEditOf = null; imRefs = []; $('imChat').value = ''; renderImAttach(); renderImThread(); $('imText').focus(); };
+$('imDelChat').onclick = async (e) => {
+  if (!imCur) return; const b = e.target;
+  if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Tap again'; setTimeout(() => { b.dataset.sure = ''; b.textContent = '🗑'; }, 3000); return; }
+  const c = imChats.find((x) => x.id === imCur);
+  await delItem(imCur); dropFiles((c?.msgs || []).flatMap((m) => m.images || []));
+  imChats = imChats.filter((x) => x.id !== imCur); imCur = null; b.dataset.sure = ''; b.textContent = '🗑'; renderImChats();
+};
+$('imAdd').onclick = () => $('imFile').click();
+$('imFile').onchange = async (e) => {
+  const files = [...e.target.files]; e.target.value = '';
+  for (const f of files) {
+    try { $('imSt').textContent = `Adding ${f.name}…`; imRefs.push(await putFile(`images/refs/${Date.now()}-${safeName(f.name.replace(/\.procreate$/i, '.png'))}`, await shrink(await asImage(f)))); }
+    catch (err) { $('imSt').textContent = `${f.name}: ${err.message}`; }
+  }
+  if (!/:/.test($('imSt').textContent)) $('imSt').textContent = ''; renderImAttach();
+};
+$('imAttach').onclick = (e) => { const x = e.target.closest('[data-imx]'); if (!x) return; if (x.dataset.imx === 'edit') imEditOf = null; else imRefs.splice(+x.dataset.imx, 1); renderImAttach(); };
+$('imPrompt').onchange = () => { saveSettings({ bizImPrompt: $('imPrompt').value }).catch(() => {}); };
+$('imThread').onclick = async (e) => {
+  const t = e.target;
+  if (t.dataset.imv) return imView(t.dataset.imv);
+  if (t.dataset.imedit) { imEditOf = t.dataset.imedit; renderImAttach(); $('imText').placeholder = 'What should change? e.g. make the letters gold, remove the smoke'; $('imText').focus(); return; }
+  if (t.dataset.imref) { if (!imRefs.includes(t.dataset.imref)) imRefs.push(t.dataset.imref); renderImAttach(); return; }
+  if (t.dataset.imsave) { t.disabled = true; try { await imDownload(t.dataset.imsave, t.dataset.size); } catch (err) { $('imSt').textContent = err.message; } t.disabled = false; return; }
+  if (t.dataset.improof) {
+    t.disabled = true;
+    try { const blob = await getFile(t.dataset.improof); picked.push(new File([blob], `${safeName($('imName').value || 'design')}.png`, { type: 'image/png' })); showPicked(); show('proofs'); note('Added to a new proof: fill in the client and tap Make link.'); }
+    catch (err) { $('imSt').textContent = err.message; } finally { t.disabled = false; }
+    return;
+  }
+  if (t.dataset.imshow) { const pr = $('imThread').querySelector(`[data-impr="${t.dataset.imshow}"]`); pr.hidden = !pr.hidden; t.textContent = pr.hidden ? 'Show prompt' : 'Hide prompt'; }
+};
+$('imGo').onclick = async () => {
+  const text = $('imText').value.trim(); if (!text) { $('imText').focus(); return; }
+  const b = $('imGo'), st = $('imSt'); b.disabled = true;
+  const n = +$('imN').value; st.textContent = `Writing the prompt and drawing ${n > 1 ? `${n} images` : 'it'}… (30–90 s)`;
+  try {
+    const j = await studioCall('/shadow/image', { chatId: imCur, prompt: text, size: $('imSize').value, n, quality: $('imQ').value, name: $('imName').value.trim(), promptId: $('imPrompt').value || null, useStyle: $('imStyle').checked, styleRefs: $('imStyleRefs').checked, raw: $('imRaw').checked, refs: imRefs, editOf: imEditOf });
+    imCur = j.chatId; $('imText').value = ''; imRefs = []; imEditOf = null; $('imText').placeholder = 'What next? e.g. try it in green, or make 3 more'; renderImAttach();
+    imChats = await items('image_chats'); imChats.sort((x, y) => String(y.updated || y.createdAt).localeCompare(String(x.updated || x.createdAt)));
+    renderImChats(); st.textContent = '';
+  } catch (err) { st.textContent = `Didn't work: ${err.message}`; }
+  finally { b.disabled = false; }
+};
+// Saved prompts
+$('ipSave').onclick = async () => {
+  const title = $('ipTitle').value.trim(), text = $('ipText').value.trim(); if (!text) { $('ipText').focus(); return; }
+  if (ipEditing) await patchItem(ipEditing, { title: title || 'My prompt', text }); else await addItem('image_prompts', { title: title || 'My prompt', text });
+  ipEditing = null; $('ipTitle').value = ''; $('ipText').value = ''; $('ipCancel').hidden = true; $('ipSave').textContent = 'Save prompt';
+  imPrompts = await items('image_prompts'); renderImPrompts();
+};
+$('ipCancel').onclick = () => { ipEditing = null; $('ipTitle').value = ''; $('ipText').value = ''; $('ipCancel').hidden = true; $('ipSave').textContent = 'Save prompt'; };
+$('ipList').onclick = async (e) => {
+  const ed = e.target.closest('[data-ipedit]'), del = e.target.closest('[data-ipdel]');
+  if (ed) { const p = imPrompts.find((x) => x.id === ed.dataset.ipedit); ipEditing = p.id; $('ipTitle').value = p.title; $('ipText').value = p.text; $('ipCancel').hidden = false; $('ipSave').textContent = 'Save changes'; $('ipText').focus(); }
+  if (del) { if (!del.dataset.sure) { del.dataset.sure = '1'; del.textContent = 'Tap again'; return; } await delItem(del.dataset.ipdel); imPrompts = await items('image_prompts'); renderImPrompts(); }
+};
+// Your art (style)
+$('artAdd').onclick = () => $('artFile').click();
+$('artFile').onchange = async (e) => {
+  const files = [...e.target.files]; e.target.value = ''; let ok = 0, bad = [];
+  for (const [i, f] of files.entries()) {
+    $('artSt').textContent = `Adding ${i + 1}/${files.length}: ${f.name}`;
+    try { const view = await putFile(`art/${Date.now()}-${safeName(f.name.replace(/\.procreate$/i, '.png'))}`, await shrink(await asImage(f), 1400)); await addItem('art_refs', { name: f.name, view, at: today() }); ok++; }
+    catch (err) { bad.push(`${f.name} (${err.message})`); }
+  }
+  imArt = await items('art_refs'); renderArt();
+  $('artSt').textContent = `Added ${ok}.${bad.length ? ` Skipped: ${bad.join(', ')}` : ''} Tap Learn my style when you've added a good batch.`;
+};
+$('artGrid').onclick = async (e) => {
+  const d = e.target.closest('[data-artdel]'); if (!d) return;
+  const a = imArt.find((x) => x.id === d.dataset.artdel); await delItem(a.id); dropFiles([a.view]); imArt = imArt.filter((x) => x.id !== a.id); renderArt();
+};
+$('artLearn').onclick = async () => {
+  const b = $('artLearn'); b.disabled = true; $('artSt').textContent = 'Studying your art… (about 30 s)';
+  try { const j = await studioCall('/shadow/art-style'); settings.bizArtStyle = { profile: j.profile, pieces: j.pieces }; renderArt(); $('artSt').textContent = 'Learned. New images will follow this.'; }
+  catch (err) { $('artSt').textContent = `Didn't work: ${err.message}`; }
+  finally { b.disabled = false; }
+};
