@@ -130,6 +130,16 @@ ${o.paid ? `<p class="paid">PAID${o.paidOn ? ` ${esc(o.paidOn)}` : ''}</p>` : in
     if (bPick >= bFiles.length) bPick = 0;
     $('bIn').innerHTML = bFiles.map((f, i) => `<span class="${i === bPick ? 'picked' : ''}"><img src="${URL.createObjectURL(f)}" alt="" data-bpick="${i}"><b data-brm="${i}">✕</b></span>`).join('');
   }
+  // Quick presets: one tap sets the options below (then Preview or Run)
+  $('bQuick').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-bq]'); if (!b) return;
+    const q = b.dataset.bq;
+    $('bBg').value = q === 'cut' || q === 'all' ? ($('bBg').value || 'quick') : '';
+    $('bUp').value = q === 'up' || q === 'all' ? '2' : '1';
+    $('bRatio').value = q === 'mylar' || q === 'all' ? '4:5' : '';
+    [...$('bQuick').querySelectorAll('button')].forEach((x) => x.classList.toggle('on', x === b));
+    $('bSt').textContent = `${b.textContent.trim()} is set below. ${bFiles.length ? 'Tap Preview to check one, or Run batch.' : 'Add images, then Preview or Run batch.'}`;
+  });
   $('bAdd').onclick = () => $('bFile').click();
   $('bFile').onchange = (e) => { bFiles.push(...[...e.target.files].filter((f) => f.type.startsWith('image/'))); e.target.value = ''; renderBatchIn(); $('bSt').textContent = `${bFiles.length} image(s) ready.`; };
   $('bIn').addEventListener('click', (e) => { const b = e.target.closest('[data-brm]'); if (b) { bFiles.splice(+b.dataset.brm, 1); renderBatchIn(); return; } const p = e.target.closest('[data-bpick]'); if (p) { bPick = +p.dataset.bpick; renderBatchIn(); } });

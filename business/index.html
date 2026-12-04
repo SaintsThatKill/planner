@@ -525,8 +525,9 @@
       </div>
     </section>
     <section id="tab-batch" hidden>
-      <div class="card"><h2>Batch tools</h2>
+      <div class="card"><h2>Batch tools · background, upscale, ratio</h2>
         <div class="t">Do the same thing to a whole set of designs at once: cut out the background, change the ratio, make them bigger. Everything except AI cut-out runs on your phone (free, nothing uploaded).</div>
+        <div class="chips" id="bQuick"><span class="t" style="align-self:center">Quick:</span><button data-bq="cut">✂️ Remove background</button><button data-bq="up">⬆️ Upscale 2×</button><button data-bq="mylar">📐 Make 4:5 Mylar</button><button data-bq="all">All three</button></div>
         <div class="btns"><button class="ghost" id="bAdd">＋ Add images</button><input type="file" id="bFile" accept="image/*" multiple hidden><button class="ghost" id="bClear">Clear</button></div>
         <div id="bIn" class="artgrid"></div>
         <div class="fg">
@@ -535,14 +536,14 @@
           <label class="f">Ratio<select id="bRatio"><option value="">Keep</option><option value="4:5">4:5 Mylar</option><option value="1:1">1:1</option><option value="3:2">3:2</option><option value="2:3">2:3</option><option value="9:16">9:16 story/reel</option><option value="16:9">16:9</option></select></label>
           <label class="f">Fit<select id="bFit"><option value="pad">Pad (keep it all)</option><option value="crop">Crop center</option></select></label>
           <label class="f">Pad color<select id="bPad"><option value="clear">Transparent</option><option value="#ffffff">White</option><option value="#000000">Black</option></select></label>
-          <label class="f">Size<select id="bUp"><option value="1">Same size</option><option value="2">2× bigger</option><option value="3">3× bigger</option><option value="4">4× bigger</option></select></label>
+          <label class="f">Upscale<select id="bUp"><option value="1">No upscale</option><option value="2">Upscale 2×</option><option value="3">Upscale 3×</option><option value="4">Upscale 4×</option></select></label>
         </div>
         <div class="btns"><button class="ghost" id="bPrev">👁 Preview before / after</button><button class="primary" id="bGo">Run batch</button></div>
         <div class="t">Preview runs on the highlighted image (tap one to pick it).</div>
         <div class="t" id="bSt"></div>
         <div id="bOut" class="artgrid"></div>
         <div class="btns" id="bDlRow" hidden><button class="primary" id="bZip">⬇ Download all (zip)</button></div>
-        <div class="t">Bigger = smooth enlarge for print sizes (not AI detail). Max about 4000 px on a side on iPhone.</div>
+        <div class="t">Upscale = smooth enlarge for print sizes (not AI detail). Max about 4000 px on a side on iPhone.</div>
       </div>
     </section>
     <section id="tab-ads" hidden>
@@ -611,6 +612,6 @@
 <script src="zip.js?v=1"></script>
 <script src="zoom.js?v=1"></script>
 <script src="app.js?v=37"></script>
-<script src="extra.js?v=2"></script>
+<script src="extra.js?v=3"></script>
 </body>
 </html>
