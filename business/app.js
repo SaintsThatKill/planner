@@ -1033,7 +1033,7 @@ async function loadFlavors() { [fnKept, fnVotes] = await Promise.all([items('fla
 function renderFlavors() {
   const kept = new Set(fnKept.map((k) => k.name.toLowerCase()));
   const vote = (n) => fnVotes.find((v) => v.name.toLowerCase() === n.toLowerCase())?.vote;
-  $('fnList').innerHTML = fnNames.map((n, i) => `<div class="fn"><span><b>${esc(n.name)}</b><small>${esc([n.combo, n.note].filter(Boolean).join(' · '))}</small></span><span style="display:flex;gap:6px"><button class="${vote(n.name) === 'up' ? 'on' : ''}" data-fvote="${i}" data-v="up" title="More like this">👍</button><button class="${vote(n.name) === 'down' ? 'on' : ''}" data-fvote="${i}" data-v="down" title="Less like this">👎</button><button data-fcopy="${i}">⧉</button><button class="${kept.has(n.name.toLowerCase()) ? 'on' : ''}" data-fkeep="${i}">${kept.has(n.name.toLowerCase()) ? '★' : '☆'}</button></span></div>`).join('');
+  $('fnList').innerHTML = fnNames.map((n, i) => `<div class="fn"><span><b>${esc(n.name)}</b><small>${esc([n.combo, n.note].filter(Boolean).join(' · '))}</small></span><span style="display:flex;gap:6px"><button class="${vote(n.name) === 'up' ? 'on' : ''}" data-fvote="${i}" data-v="up" title="More like this">👍</button><button class="${vote(n.name) === 'down' ? 'on' : ''}" data-fvote="${i}" data-v="down" title="Less like this">👎</button><button data-fimg="${esc(n.name)}" title="Make art for this name">🎨</button><button data-fcopy="${i}">⧉</button><button class="${kept.has(n.name.toLowerCase()) ? 'on' : ''}" data-fkeep="${i}">${kept.has(n.name.toLowerCase()) ? '★' : '☆'}</button></span></div>`).join('');
   $('fnListTools').innerHTML = fnNames.length ? `<button class="ghost" id="fnKeepUp">☆ Keep all 👍 (${fnNames.filter((n) => vote(n.name) === 'up').length})</button><button class="ghost" id="fnClear">🧹 Clear this list</button>` : '';
   renderNameLib();
 }
@@ -1049,7 +1049,7 @@ function renderNameLib() {
   const q = $('nlQ').value.trim().toLowerCase();
   const all = fnKept.filter((k) => (nlCat === 'All' || nlCat === 'New' || catOf(k) === nlCat) && (!q || `${k.name} ${catOf(k)} ${k.note || ''}`.toLowerCase().includes(q)));
   const list = nlCat === 'New' && !q ? all.slice(0, 12) : all;   // newest first; search looks through everything
-  $('fnSaved').innerHTML = list.length ? list.map((k) => `<div class="fn"><span><b>${esc(k.name)}</b><small>${esc(catOf(k))}${k.source === 'mine' ? ' · yours' : ''}${k.note ? ` · ${esc(k.note)}` : ''}</small></span><span style="display:flex;gap:6px"><button data-fcopyk="${k.id}">⧉</button><button data-fcat="${k.id}" title="Change category">🏷</button><button data-funkeep="${k.id}">✕</button></span></div>`).join('')
+  $('fnSaved').innerHTML = list.length ? list.map((k) => `<div class="fn"><span><b>${esc(k.name)}</b><small>${esc(catOf(k))}${k.source === 'mine' ? ' · yours' : ''}${k.note ? ` · ${esc(k.note)}` : ''}</small></span><span style="display:flex;gap:6px"><button data-fimg="${esc(k.name)}" title="Make art for this name">🎨</button><button data-fcopyk="${k.id}">⧉</button><button data-fcat="${k.id}" title="Change category">🏷</button><button data-funkeep="${k.id}">✕</button></span></div>`).join('')
     + (nlCat === "New" && !q && all.length > 12 ? `<div class="t" style="margin-top:6px">Your 12 newest of ${all.length}. Tap All or a category for the rest.</div>` : '')
     + `<button id="fnCopyAll" style="margin-top:8px">Copy ${list.length} name${list.length === 1 ? '' : 's'}</button>` : '<div class="t">No names here yet.</div>';
 }
@@ -1344,3 +1344,14 @@ $('artLearn').onclick = async () => {
   catch (err) { $('artSt').textContent = `Didn't work: ${err.message}`; }
   finally { b.disabled = false; }
 };
+
+// 🎨 on any strain name: jump to Image Studio with the name filled in, ready for a saved prompt or your own words
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-fimg]'); if (!b) return;
+  e.stopPropagation();
+  show('images'); imMode(false); imCur = null; imEditOf = null; imRefs = []; renderImAttach(); renderImThread();
+  $('imName').value = b.dataset.fimg;
+  if (!$('imPrompt').value && imPrompts.length) $('imPrompt').value = settings.bizImPrompt && imPrompts.some((p) => p.id === settings.bizImPrompt) ? settings.bizImPrompt : imPrompts[0].id;
+  $('imSt').textContent = `“${b.dataset.fimg}” is ready. Pick a saved prompt (or "No saved prompt" to write your own), type the details, tap Create.`;
+  $('imText').scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => $('imText').focus(), 400);
+}, true);
