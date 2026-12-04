@@ -1483,9 +1483,28 @@ function nudgeLine() {
   if (h >= 12 && h < 15 && s.food && !s.food.mealsToday) opts.push("You eat today, or are we running on spite?");
   if (h >= 18 && h < 21 && s.food && s.food.mealsToday < 2) opts.push('Dinner. Something that isn\'t a snack.');
   const late = (s.gigs.dueSoon || []).filter((g) => g.overdue); if (late.length) opts.push(`"${late[0].title}" is late. Just saying.`);
+  // reminders you gave him: bring one up out loud now and then (not just as a phone notification)
+  const rem = (s.reminders || []).filter((r) => !r.date || r.date === new Date().toLocaleDateString('en-CA'));
+  if (rem.length && Math.random() < 0.6) { const r = rem[Math.floor(Math.random() * rem.length)]; opts.push(pickOne([`Reminder. ${r.text}.`, `You told me to remind you: ${r.text}.`, `Don't make me say it twice. ${r.text}.`, `${r.text}. That one's yours, not mine.`])); }
   if (!opts.length && Math.random() < 0.25) opts.push(NUDGE_EXTRA[Math.floor(Math.random() * NUDGE_EXTRA.length)]);
   return opts.length ? opts[Math.floor(Math.random() * opts.length)] : null;
 }
+// When a reminder's time comes while Shadow is open, he says it out loud (once per reminder per day)
+setInterval(() => {
+  const s = lastSnap; if (!s || document.visibilityState !== 'visible' || mode !== 'idle' || convo) return;
+  const now = new Date(), hhmm = now.toTimeString().slice(0, 5), day = now.toLocaleDateString('en-CA');
+  const said = JSON.parse(localStorage.getItem('shadow-said') || '{}');
+  for (const r of s.reminders || []) {
+    if (r.date && r.date !== day) continue;
+    const [h, m] = String(r.time || '').split(':').map(Number); if (Number.isNaN(h)) continue;
+    const diff = (now.getHours() * 60 + now.getMinutes()) - (h * 60 + (m || 0));
+    const key = `${r.id}:${day}`;
+    if (diff >= 0 && diff <= 3 && !said[key]) {
+      said[key] = hhmm; localStorage.setItem('shadow-said', JSON.stringify(Object.fromEntries(Object.entries(said).slice(-60))));
+      glitch = 1; speak(`It's ${hhmm}. ${r.text}.`, false); break;
+    }
+  }
+}, 30e3);
 (function scheduleNudge() {
   setTimeout(() => {
     if (document.visibilityState === 'visible' && mode === 'idle' && !convo && !spin.dragging) {
