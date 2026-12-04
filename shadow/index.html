@@ -94,7 +94,10 @@
     background: repeating-linear-gradient(0deg, rgba(var(--cyan-rgb), .18) 0 2px, transparent 2px 7px), repeating-linear-gradient(90deg, rgba(var(--red-rgb), .12) 0 1px, transparent 1px 13px);
     animation: tantrum .9s steps(1, end); }
   .state { font: .8rem var(--mono); letter-spacing: .25em; color: var(--cyan); text-transform: uppercase; height: 1.2em; }
-  .say { max-width: 560px; height: 5.4em; overflow: hidden; text-align: center; margin: 6px auto 10px; color: var(--text); font-size: 1.02rem; line-height: 1.35; }
+  .say { max-width: 560px; min-height: 5.4em; max-height: 5.4em; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; text-align: center; margin: 6px auto 10px; color: var(--text); font-size: 1.02rem; line-height: 1.35; cursor: pointer; position: relative; }
+  .say.open { max-height: none; }
+  .saymore { display: block; text-align: center; font: .62rem var(--mono); letter-spacing: .12em; color: var(--cyan); margin: -6px auto 8px; text-transform: uppercase; cursor: pointer; }
+  .saymore[hidden] { display: none; }
   .say b { color: var(--cyan); font-weight: inherit; }
   .steps { max-width: 560px; margin: 0 auto 4px; padding: 6px 10px; font: .74rem var(--mono); color: var(--muted); border-left: 2px solid var(--cyan); background: rgba(0,0,0,.25); text-align: left; }
   .steps .st { display: flex; gap: 8px; align-items: baseline; line-height: 1.45; animation: stepIn .25s ease-out; }
@@ -217,6 +220,7 @@
     <div class="lvl" id="lvl" hidden><i></i></div>
     <div class="steps" id="steps" hidden title="What Shadow did. Tap to show or hide."></div>
     <div class="say" id="say">Tap <b>Talk to Shadow</b> and just talk, or hold it like a walkie-talkie. Say "that's all" when you're done.</div>
+<span class="saymore" id="sayMore" hidden>Read more ▼</span>
     <div class="controls">
       <button class="talk" id="talk">◉ Talk to Shadow</button>
       <button class="brief" id="briefBtn" hidden>▶ Morning briefing</button>
@@ -573,6 +577,12 @@ requestAnimationFrame(frame);
 
 // ── Voice: the most natural male voice the device has (Enhanced/Premium first), lightly deepened ──
 const say = document.getElementById('say');
+// Long answers: the caption scrolls, and Read more opens it fully (tap again to close)
+const sayMore = document.getElementById('sayMore');
+const fitSay = () => { const over = say.scrollHeight > say.clientHeight + 4 || say.classList.contains('open'); sayMore.hidden = !over; sayMore.textContent = say.classList.contains('open') ? 'Show less ▲' : 'Read more ▼'; };
+const toggleSay = () => { say.classList.toggle('open'); say.scrollTop = 0; fitSay(); };
+sayMore.onclick = toggleSay; say.addEventListener('click', () => { if (!sayMore.hidden) toggleSay(); });
+new MutationObserver(() => { if (say.classList.contains('open') && say.textContent.length < 40) say.classList.remove('open'); say.scrollTop = 0; requestAnimationFrame(fitSay); }).observe(say, { childList: true, characterData: true, subtree: true });
 const PREFER = ['Evan', 'Nathan', 'Tom', 'Aaron', 'Reed', 'Alex', 'Arthur', 'Daniel', 'Google US English'];
 let voices = [], pick = -1;
 const loadVoices = () => { voices = (speechSynthesis.getVoices() || []).filter((v) => /^en/i.test(v.lang)); };
@@ -994,7 +1004,7 @@ document.getElementById('typebar').addEventListener('submit', async (ev) => {
 
 // ── Dashboard: activity, approvals, apps at a glance, scorecard ──
 const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const TAGS = { GIGS: 'tb', GRUB: 'tg', CHROME: 'tg', NET: 'tn', FIX: 'tr', MEMORY: 'tn', REMIND: 'tr', BIZ: 'tn', REPORT: 'tr', EDDIES: 'tn' };
+const TAGS = { GIGS: 'tb', GRUB: 'tg', CHROME: 'tg', NET: 'tn', FIX: 'tr', MEMORY: 'tn', REMIND: 'tr', BIZ: 'tn', REPORT: 'tr', EDDIES: 'tn', BOARD: 'tb' };
 const when = (iso) => {
   const d = new Date(iso), now = new Date();
   const t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(' AM', 'a').replace(' PM', 'p');
@@ -1004,6 +1014,7 @@ const money = (n) => `${n < 0 ? '−' : '+'}$${Math.abs(n).toFixed(2)}`;
 const secs = (ms) => (ms == null ? '—' : `${(ms / 1000).toFixed(1)}s`);
 function tile(el, i, v, s, cls = '') { const t = el.children[i]; t.querySelector('.v').textContent = v; const d = t.querySelector('.s'); d.textContent = s; d.className = `s ${cls}`; }
 let feedBusy = false;
+let feedFails = 0;
 async function loadFeed() {
   if (feedBusy) return; feedBusy = true;
   try {
@@ -1056,7 +1067,13 @@ async function loadFeed() {
     tile(sc, 1, `${c.hearing.count}`, `avg ${secs(c.hearing.avgMs)}${c.hearing.fails ? ` · ${c.hearing.fails} failed` : ''}`, c.hearing.fails ? 'warn' : 'ok');
     tile(sc, 2, `${c.voice.count}`, `avg ${secs(c.voice.avgMs)}${c.voice.fails ? ` · ${c.voice.fails} failed` : ''}`, c.voice.fails ? 'warn' : 'ok');
     tile(sc, 3, `${c.memories}`, 'things he knows about you', 'ok');
-  } catch (e) { voiceNote(`Dashboard: ${e.message}`); }
+    feedFails = 0;
+  } catch (e) {
+    // the worker restarts for a few seconds after updates: retry quietly once before saying anything
+    feedFails = (feedFails || 0) + 1;
+    if (feedFails === 1) setTimeout(loadFeed, 6000);
+    else voiceNote(`Dashboard can't reach the server right now (${e.message}). Retrying every 30 s.`);
+  }
   finally { feedBusy = false; window.shadowReady && window.shadowReady(); }
 }
 document.getElementById('approvals').addEventListener('click', async (ev) => {
