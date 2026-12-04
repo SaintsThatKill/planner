@@ -293,6 +293,7 @@
           <label class="f">$ per kg <span id="qkgFrom"></span><input id="qkg" type="number" inputmode="decimal" min="0" step="0.01"></label>
           <label class="f">Print hours each (optional)<input id="qhrs" type="number" inputmode="decimal" min="0" step="0.1" placeholder="auto"></label>
           <label class="f">Machine $/hour<input id="qrate" type="number" inputmode="decimal" min="0" step="0.05" placeholder="1.50"></label>
+          <label class="f" style="display:flex;gap:8px;align-items:center;text-transform:none"><input type="checkbox" id="qmachOn"> Add printer time to the price</label>
           <label class="f">Waste / fails %<input id="qwaste" type="number" inputmode="decimal" min="0" placeholder="5"></label>
           <label class="f">Extras $ each<input id="qextra" type="number" inputmode="decimal" min="0" step="0.01" placeholder="bag, label…"></label>
           <label class="f">Setup $ once<input id="qsetup" type="number" inputmode="decimal" min="0" step="1" placeholder="design, plate prep"></label>
@@ -439,6 +440,6 @@
 </script>
 <script src="zip.js?v=1"></script>
 <script src="zoom.js?v=1"></script>
-<script src="app.js?v=29"></script>
+<script src="app.js?v=30"></script>
 </body>
 </html>

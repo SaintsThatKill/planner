@@ -231,7 +231,7 @@ let mesh = null, meshName = '', meshFile = null;
 function printCost(gramsEach, hours, material) {
   const u = unitCostOf(material), rate = num(settings.bizQuoteDefaults?.rate, 1.5) || 0;
   const mat = (gramsEach / 1000) * u.perKg, mach = hours * rate;
-  return { mat, mach, total: mat + mach, perKg: u.perKg, from: u.from, rate };
+  return { mat, mach, total: mat, withTime: mat + mach, perKg: u.perKg, from: u.from, rate };   // total = filament only, like Bambu's Cost; printer time is separate
 }
 const val = (id, d) => { const v = String($(id).value).trim(); const n = Number(v); return v === '' || !Number.isFinite(n) ? d : n; }; // blank = the usual setting
 const optsFromForm = () => ({ infill: val('infill', 20), material: $('mat').value || 'PLA', walls: Math.max(1, val('walls', 2)), topBottom: Math.max(0, val('tb', 1.0)), extra: Math.max(0, val('extra', 0)), scale: Math.max(1, val('scale', 100)), units: $('units').value || 'mm', layer: Number($('layer').value) || 0.2, timelapse: $('lapse').checked, supports: $('sup').value || 'none' });
@@ -243,7 +243,7 @@ function refreshEstimate() {
   const hours = val('hrs', 0) || Math.round(one * 100) / 100;
   const c = printCost(g.grams, hours, o.material), cp = printCost(g.grams, plate / fit, o.material);
   $('est').innerHTML = `<div class="big">${g.grams.toFixed(1)} g · ${hm(val('hrs', 0) || one)} · ${money(c.total)}</div>
-    <div class="t"><b>Cost to print one: ${money(c.total)}</b> = ${money(c.mat)} filament (${money(c.perKg)}/kg ${esc(o.material)}, ${c.from}) + ${money(c.mach)} printer time (${money(c.rate)}/hr)${fit > 1 ? ` · on a full plate ${money(cp.total)} each` : ''}. Log filament purchases in Supplies to use your real price.</div><div class="t">${o.material} · ${o.infill}% infill · ${o.layer} mm layers · ${g.supGrams ? `${SUPPORTS[o.supports].label.toLowerCase()} supports ${g.supGrams.toFixed(1)} g` : o.supports && o.supports !== 'none' ? 'no supports needed' : 'no supports'} · ${g.size.map((d) => d.toFixed(1)).join(' × ')} mm · ${mesh.triangles.toLocaleString()} triangles</div>
+    <div class="t"><b>Filament cost: ${money(c.mat)}</b> (${money(c.perKg)}/kg ${esc(o.material)}, ${c.from}) · printer time separately: ${money(c.mach)} (${money(c.rate)}/hr)${fit > 1 ? ` · on a full plate ${money(cp.mach)} printer time each` : ''}. Log filament purchases in Supplies to use your real price.</div><div class="t">${o.material} · ${o.infill}% infill · ${o.layer} mm layers · ${g.supGrams ? `${SUPPORTS[o.supports].label.toLowerCase()} supports ${g.supGrams.toFixed(1)} g` : o.supports && o.supports !== 'none' ? 'no supports needed' : 'no supports'} · ${g.size.map((d) => d.toFixed(1)).join(' × ')} mm · ${mesh.triangles.toLocaleString()} triangles</div>
     <div class="t">Bambu A1: 1 piece ≈ ${hm(one)} · a full plate of ${fit} ≈ ${hm(plate)} (${hm(plate / fit)} each). Includes ~6 min prep${o.timelapse ? ' + timelapse' : ''} per plate.${calib().g || calib().t ? ' Tuned to your slicer.' : ''}</div>`;
   $('calRow').hidden = false;
   $('hrs').placeholder = hm(one); $('sgr').placeholder = `${grams(mesh, o).grams.toFixed(1)} (estimate)`;
@@ -317,7 +317,7 @@ $('saveModel').onclick = async () => {
 };
 async function loadModels() {
   models = await items('models');
-  $('modelList').innerHTML = models.length ? models.map((m) => `<div class="row2"><span><b>${esc(m.name)}</b><div class="t">${m.grams} g · ${hm(m.hours)} · <b>${money(m.costEach ?? printCost(m.grams, m.hours, m.material).total)}</b> each${m.perPlate ? ` · plate of ${m.perPlate} ≈ ${hm(m.plateHours)}` : ''} · ${esc(m.material)} ${m.infill}%${SUPPORTS[m.supports]?.fill ? ` · ${SUPPORTS[m.supports].label.toLowerCase()} supports` : ''} · ${(m.size || []).join(' × ')} mm</div></span>
+  $('modelList').innerHTML = models.length ? models.map((m) => `<div class="row2"><span><b>${esc(m.name)}</b><div class="t">${m.grams} g · ${hm(m.hours)} · <b>${money(m.filamentCost ?? printCost(m.grams, m.hours, m.material).mat)}</b> filament each${m.hours ? ` + ${money(m.hours * (num(settings.bizQuoteDefaults?.rate, 1.5) || 0))} printer time` : ''}${m.perPlate ? ` · plate of ${m.perPlate} ≈ ${hm(m.plateHours)}` : ''} · ${esc(m.material)} ${m.infill}%${SUPPORTS[m.supports]?.fill ? ` · ${SUPPORTS[m.supports].label.toLowerCase()} supports` : ''} · ${(m.size || []).join(' × ')} mm</div></span>
     <span class="acts"><button data-quote="${m.id}">Quote</button>${m.filePath ? `<button class="ghost" data-dl="${m.id}" title="Download ${esc(m.fileName || 'file')}">⬇</button>` : ''}<button class="ghost" data-del="${m.id}">✕</button></span></div>`).join('')
     : '<div class="t">No models yet. Upload an STL above.</div>';
 }
@@ -355,19 +355,20 @@ function calc() {
   const extras = Math.max(0, val('qextra', 0)), markup = Math.max(0, val('qmark', 150)), setup = Math.max(0, val('qsetup', 0));
   if (!g) { $('qout').innerHTML = '<div class="t">Pick a model or enter grams per piece.</div>'; lastQuote = null; return; }
   const totalG = g * qty * (1 + waste / 100), mat = (totalG / 1000) * perKg, mach = hrs * qty * rate, ext = extras * qty;
-  const cost = mat + mach + ext + setup, price = cost * (1 + markup / 100);
+  const machOn = $('qmachOn').checked, cost = mat + (machOn ? mach : 0) + ext + setup, price = cost * (1 + markup / 100);
   const m = models.find((x) => x.id === $('qmodel').value);
   lastQuote = { model: m?.name || 'Custom part', modelId: m?.id || null, gramsEach: g, qty, totalGrams: Math.round(totalG), material: $('qmat').value, perKg, cost, price, each: price / qty, hours: hrs * qty };
   $('qout').innerHTML = `<div class="grid2">
       <div class="stat"><b>Filament used</b><span>${totalG >= 1000 ? `${(totalG / 1000).toFixed(2)} kg` : `${Math.round(totalG)} g`}</span><i>${g} g × ${qty}${waste ? ` + ${waste}% waste` : ''}</i></div>
       <div class="stat"><b>Material cost</b><span>${money(mat)}</span><i>${money(perKg)}/kg ${esc($('qmat').value)}</i></div>
-      <div class="stat"><b>Machine time</b><span>${hm(hrs * qty)}</span><i>${money(mach)} at ${money(rate)}/h${hrsTotal !== undefined ? ` · ${Math.ceil(qty / mdl.perPlate)} plate${Math.ceil(qty / mdl.perPlate) > 1 ? 's' : ''} on the A1` : ''}</i></div>
-      <div class="stat"><b>Your cost</b><span>${money(cost)}</span><i>${ext || setup ? `incl. ${money(ext + setup)} extras/setup` : 'material + machine'}</i></div>
+      <div class="stat"><b>Machine time</b><span>${hm(hrs * qty)}</span><i>${machOn ? '' : 'not in the price · '}${money(mach)} at ${money(rate)}/h${hrsTotal !== undefined ? ` · ${Math.ceil(qty / mdl.perPlate)} plate${Math.ceil(qty / mdl.perPlate) > 1 ? 's' : ''} on the A1` : ''}</i></div>
+      <div class="stat"><b>Your cost</b><span>${money(cost)}</span><i>${[machOn ? 'material + printer time' : 'material', ext || setup ? `${money(ext + setup)} extras/setup` : ''].filter(Boolean).join(' + ')}</i></div>
     </div>
     <div class="price"><div><b>Charge</b><span>${money(price)}</span></div><div><b>Per piece</b><span>${money(price / qty)}</span></div><div><b>Profit</b><span>${money(price - cost)}</span></div></div>`;
 }
 ['qgrams', 'qqty', 'qwaste', 'qkg', 'qhrs', 'qrate', 'qextra', 'qmark', 'qsetup'].forEach((id) => $(id).addEventListener('input', () => { calc(); saveDefaults(); }));
-function saveDefaults() { clearTimeout(saveDefaults.t); saveDefaults.t = setTimeout(() => { saveSettings({ bizQuoteDefaults: { waste: $('qwaste').value, rate: $('qrate').value, markup: $('qmark').value } }).catch(() => {}); }, 1200); }
+$('qmachOn').addEventListener('change', () => { calc(); saveSettings({ bizQuoteDefaults: { ...(settings.bizQuoteDefaults || {}), machOn: $('qmachOn').checked } }).catch(() => {}); });
+function saveDefaults() { clearTimeout(saveDefaults.t); saveDefaults.t = setTimeout(() => { saveSettings({ bizQuoteDefaults: { waste: $('qwaste').value, rate: $('qrate').value, markup: $('qmark').value, machOn: $('qmachOn').checked } }).catch(() => {}); }, 1200); }
 $('copyQuote').onclick = () => {
   if (!lastQuote) return;
   const q = lastQuote, txt = `Saints Print Studio quote\n${q.qty} × ${q.model} (${q.material})\nTotal: ${money(q.price)} (${money(q.each)} each)\nLead time: ${Math.max(1, Math.ceil(q.hours / 10))} day(s) of printing\nThanks for reaching out!`;
@@ -793,8 +794,8 @@ function libBody(d, box) {
     <div class="opts">Infill <select data-opt="inf">${INF.map((x) => `<option ${x === st.inf ? 'selected' : ''}>${x}</option>`).join('')}</select>%
       <select data-opt="mat">${Object.keys(FILAMENTS).map((m) => `<option ${m === st.mat ? 'selected' : ''}>${m}</option>`).join('')}</select>
       <label style="display:flex;gap:6px;align-items:center;text-transform:none"><input type="checkbox" data-opt="sup" ${st.sup ? 'checked' : ''}> tree slim supports</label></div>
-    <div class="tot">${sel.length ? `${tot.g.toFixed(1)} g · ${hm(tot.h)} · ${money(c.total)} to print` : 'Pick at least one part'}</div>
-    ${sel.length ? `<div class="t">${money(c.mat)} filament + ${money(c.mach)} printer time · a plate fits ~${plate} sets</div>` : ''}
+    <div class="tot">${sel.length ? `${tot.g.toFixed(1)} g · ${hm(tot.h)} · ${money(c.mat)} filament` : 'Pick at least one part'}</div>
+    ${sel.length ? `<div class="t">Printer time separately: ${money(c.mach)} (${hm(tot.h)} at ${money(c.rate)}/hr) · a plate fits ~${plate} sets</div>` : ''}
     ${threads.length ? `<div class="t">${threads.map(esc).join('<br>')}</div>` : ''}
     <div class="t" style="margin-top:6px">${mt ? `✓ ${mt.from === 'bambu slicer' ? 'Sliced in Bambu Studio' : 'Matched to Bambu'} on ${esc(mt.at || '')} (${mt.g} g · ${hm(mt.h)} for that set).` : 'Off from Bambu? Slice the same parts there and enter its total:'}</div>
     <div class="opts"><input data-mg placeholder="Bambu grams" inputmode="decimal" style="width:110px"><input data-mt placeholder="time e.g. 1h16m" style="width:130px"><button class="ghost" data-lmatch="1">${mt ? 'Re-match' : 'Match'}</button>${mt ? '<button class="ghost" data-lunmatch="1">Clear</button>' : ''}</div>
@@ -1114,7 +1115,7 @@ async function loadAll() {
   try {
     await getSettings();
     const d = settings.bizQuoteDefaults || {};
-    if (d.waste) $('qwaste').value = d.waste; if (d.rate) $('qrate').value = d.rate; if (d.markup) $('qmark').value = d.markup;
+    if (d.waste) $('qwaste').value = d.waste; if (d.rate) $('qrate').value = d.rate; if (d.markup) $('qmark').value = d.markup; $('qmachOn').checked = Boolean(d.machOn);
     [materials, orders] = await Promise.all([items('materials'), items('orders')]);
     await loadModels(); renderQuoteModels(); syncPrice(); calc(); renderSupplies(); renderProofOrders();
     loadQuotes(); loadProofs(); loadIdeas(); loadStyle(); loadFlavors(); loadLibrary();
