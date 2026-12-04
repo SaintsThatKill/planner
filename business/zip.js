@@ -30,7 +30,8 @@
   // Save a blob: share sheet on iPhone (Save to Files), plain download elsewhere
   async function saveBlob(blob, name) {
     try {
-      const file = new File([blob], name, { type: blob.type || 'application/octet-stream' });
+      const type = blob.type || (/\.png$/i.test(name) ? 'image/png' : /\.jpe?g$/i.test(name) ? 'image/jpeg' : /\.zip$/i.test(name) ? 'application/zip' : 'application/octet-stream');
+      const file = new File([blob], name, { type });
       if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); return; }
     } catch (e) { if (e && e.name === 'AbortError') return; }
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();

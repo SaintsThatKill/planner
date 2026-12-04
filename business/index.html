@@ -277,6 +277,17 @@
   .bres i { position: absolute; left: 2px; bottom: 2px; font: .55rem var(--mono); background: rgba(0,0,0,.7); color: #fff; padding: 1px 3px; font-style: normal; }
   .adc { border: 1px solid var(--border); padding: 10px; margin: 8px 0; min-width: 0; }
   .adc p { margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .artgrid span.picked img { outline: 2px solid var(--cyan); outline-offset: -2px; }
+  .cmp { position: fixed; inset: 0; z-index: 2000; background: rgba(0,0,0,.85); display: flex; align-items: center; justify-content: center; padding: 12px; }
+  .cmp[hidden] { display: none; }
+  .cmpbox { background: var(--panel, #120a0d); border: 1px solid var(--border); width: min(560px, 100%); max-height: 100%; overflow: auto; padding: 12px; }
+  .cmpbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; } .cmpbar b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: .75rem var(--mono); }
+  .cmpstage { position: relative; aspect-ratio: 1; background: repeating-conic-gradient(#9996 0 25%, #fff3 0 50%) 50% / 18px 18px; margin: 8px 0; overflow: hidden; }
+  .cmpstage img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  .cmpstage::after { content: ''; position: absolute; top: 0; bottom: 0; left: var(--cut, 50%); width: 2px; background: var(--cyan); box-shadow: 0 0 6px var(--cyan); pointer-events: none; }
+  .cmpl, .cmpr { position: absolute; top: 6px; font: .6rem var(--mono); letter-spacing: .1em; background: rgba(0,0,0,.6); color: #fff; padding: 1px 5px; z-index: 2; }
+  .cmpl { left: 6px; } .cmpr { right: 6px; }
+  #cmpR { width: 100%; }
   .row2 { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 9px 0; border-bottom: 1px dashed rgba(var(--red-rgb), .15); }
   .row2 .acts { display: flex; gap: 6px; flex: none; }
   .row2 button, .row2 .btn { padding: 6px 10px; font-size: .72rem; }
@@ -526,7 +537,8 @@
           <label class="f">Pad color<select id="bPad"><option value="clear">Transparent</option><option value="#ffffff">White</option><option value="#000000">Black</option></select></label>
           <label class="f">Size<select id="bUp"><option value="1">Same size</option><option value="2">2× bigger</option><option value="3">3× bigger</option><option value="4">4× bigger</option></select></label>
         </div>
-        <div class="btns"><button class="primary" id="bGo">Run batch</button></div>
+        <div class="btns"><button class="ghost" id="bPrev">👁 Preview before / after</button><button class="primary" id="bGo">Run batch</button></div>
+        <div class="t">Preview runs on the highlighted image (tap one to pick it).</div>
         <div class="t" id="bSt"></div>
         <div id="bOut" class="artgrid"></div>
         <div class="btns" id="bDlRow" hidden><button class="primary" id="bZip">⬇ Download all (zip)</button></div>
@@ -599,6 +611,6 @@
 <script src="zip.js?v=1"></script>
 <script src="zoom.js?v=1"></script>
 <script src="app.js?v=37"></script>
-<script src="extra.js?v=1"></script>
+<script src="extra.js?v=2"></script>
 </body>
 </html>

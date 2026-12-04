@@ -81,7 +81,7 @@ ${o.paid ? `<p class="paid">PAID${o.paidOn ? ` ${esc(o.paidOn)}` : ''}</p>` : in
   }
 
   // ───────────────────────── Batch ─────────────────────────
-  let bFiles = [], bResults = [];
+  let bFiles = [], bResults = [], bPick = 0;
   const loadImg = (blob) => createImageBitmap(blob);
   const canvasOf = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; };
   const toBlob = (c) => new Promise((r) => c.toBlob(r, 'image/png'));
@@ -127,41 +127,87 @@ ${o.paid ? `<p class="paid">PAID${o.paidOn ? ` ${esc(o.paidOn)}` : ''}</p>` : in
     return cur;
   }
   function renderBatchIn() {
-    $('bIn').innerHTML = bFiles.map((f, i) => `<span><img src="${URL.createObjectURL(f)}" alt=""><b data-brm="${i}">✕</b></span>`).join('');
+    if (bPick >= bFiles.length) bPick = 0;
+    $('bIn').innerHTML = bFiles.map((f, i) => `<span class="${i === bPick ? 'picked' : ''}"><img src="${URL.createObjectURL(f)}" alt="" data-bpick="${i}"><b data-brm="${i}">✕</b></span>`).join('');
   }
   $('bAdd').onclick = () => $('bFile').click();
   $('bFile').onchange = (e) => { bFiles.push(...[...e.target.files].filter((f) => f.type.startsWith('image/'))); e.target.value = ''; renderBatchIn(); $('bSt').textContent = `${bFiles.length} image(s) ready.`; };
-  $('bIn').addEventListener('click', (e) => { const b = e.target.closest('[data-brm]'); if (b) { bFiles.splice(+b.dataset.brm, 1); renderBatchIn(); } });
+  $('bIn').addEventListener('click', (e) => { const b = e.target.closest('[data-brm]'); if (b) { bFiles.splice(+b.dataset.brm, 1); renderBatchIn(); return; } const p = e.target.closest('[data-bpick]'); if (p) { bPick = +p.dataset.bpick; renderBatchIn(); } });
   $('bClear').onclick = () => { bFiles = []; bResults = []; renderBatchIn(); $('bOut').innerHTML = ''; $('bDlRow').hidden = true; $('bSt').textContent = ''; };
+  const opts = () => ({ bg: $('bBg').value, ratio: $('bRatio').value, fit: $('bFit').value, pad: $('bPad').value, up: num($('bUp').value, 1), tol: num($('bTol').value, 40) });
+  async function processOne(f, o, i = 0) {
+    let blob = f;
+    if (o.bg === 'ai') {
+      const path = await putFile(`batch/in-${Date.now()}-${i}.png`, f);
+      const j = await studioCall('/shadow/image-cutout', { path });
+      blob = await (await fetch(j.url)).blob();
+    }
+    const bmp = await loadImg(blob);
+    let c = canvasOf(bmp.width, bmp.height); c.getContext('2d').drawImage(bmp, 0, 0);
+    if (o.bg === 'quick') c = quickCut(c, o.tol);
+    if (o.ratio) c = reRatio(c, o.ratio, o.fit, o.pad);
+    if (o.up > 1) c = enlarge(c, o.up);
+    const out = await toBlob(c), name = `${f.name.replace(/\.[^.]+$/, '')}${o.bg ? '-cut' : ''}${o.ratio ? `-${o.ratio.replace(':', 'x')}` : ''}${o.up > 1 ? `-${o.up}x` : ''}.png`;
+    return { name, blob: new File([out], name, { type: 'image/png' }), w: c.width, h: c.height, src: f };
+  }
+
+  // Before / after: drag the slider to compare, then save the PNG
+  function compare(r) {
+    let m = $('bCmp');
+    if (!m) {
+      document.body.insertAdjacentHTML('beforeend', `<div id="bCmp" class="cmp"><div class="cmpbox"><div class="cmpbar"><b id="cmpT"></b><button class="ghost" id="cmpX">✕</button></div>
+        <div class="chips" id="cmpMode"><button data-cm="slide" class="on">Slider</button><button data-cm="before">Before</button><button data-cm="after">After</button></div>
+        <div class="cmpstage" id="cmpStage"><img id="cmpA" alt="before"><img id="cmpB" alt="after"><span class="cmpl">BEFORE</span><span class="cmpr">AFTER</span></div>
+        <input type="range" id="cmpR" min="0" max="100" value="50">
+        <div class="chips" id="cmpBg"><span class="t">Check it on:</span><button data-cb="check" class="on">Checker</button><button data-cb="#fff">White</button><button data-cb="#000">Black</button><button data-cb="#d24a6c">Color</button></div>
+        <div class="t" id="cmpInfo"></div>
+        <div class="btns"><button class="primary" id="cmpSave">⬇ Save PNG</button><button class="ghost" id="cmpUse" hidden>Looks good: run the whole batch</button></div>
+        <div class="t">On iPhone pick <b>Save to Files</b> in the share sheet to keep the exact transparent PNG (Photos keeps it too, but shows it on a solid background).</div></div></div>`);
+      m = $('bCmp');
+      const set = (v) => { $('cmpB').style.clipPath = `inset(0 0 0 ${v}%)`; $('cmpA').style.clipPath = `inset(0 ${100 - v}% 0 0)`; $('cmpStage').style.setProperty('--cut', `${v}%`); };
+      $('cmpR').oninput = (e) => set(e.target.value);
+      $('cmpX').onclick = () => { m.hidden = true; };
+      $('cmpMode').onclick = (e) => { const b = e.target.closest('[data-cm]'); if (!b) return; [...$('cmpMode').children].forEach((x) => x.classList.toggle('on', x === b)); const v = { slide: $('cmpR').value, before: 100, after: 0 }[b.dataset.cm]; $('cmpR').hidden = b.dataset.cm !== 'slide'; set(v); };
+      $('cmpBg').onclick = (e) => { const b = e.target.closest('[data-cb]'); if (!b) return; [...$('cmpBg').querySelectorAll('button')].forEach((x) => x.classList.toggle('on', x === b)); $('cmpStage').style.background = b.dataset.cb === 'check' ? '' : b.dataset.cb; };
+      m.dataset.set = '1'; compare.set = set;
+    }
+    m.hidden = false;
+    $('cmpA').src = URL.createObjectURL(r.src); $('cmpB').src = URL.createObjectURL(r.blob);
+    $('cmpT').textContent = r.name; $('cmpR').value = 50; $('cmpR').hidden = false; compare.set(50);
+    [...$('cmpMode').children].forEach((x) => x.classList.toggle('on', x.dataset.cm === 'slide'));
+    createImageBitmap(r.src).then((b) => { $('cmpInfo').textContent = `Before ${b.width}×${b.height} → after ${r.w}×${r.h} PNG${$('bBg').value ? ' with transparent background' : ''}.`; }).catch(() => {});
+    $('cmpSave').onclick = () => window.saveBlob(r.blob, r.name);
+    $('cmpUse').hidden = !r.preview; $('cmpUse').onclick = () => { m.hidden = true; $('bGo').click(); };
+  }
+
+  $('bPrev').onclick = async () => {
+    if (!bFiles.length) { note('Add images first.'); return; }
+    const o = opts(); if (!o.bg && !o.ratio && o.up === 1) { note('Pick at least one thing to change.'); return; }
+    if (o.bg === 'ai' && !confirm('An AI preview costs about $0.10. Go?')) return;
+    const b = $('bPrev'); b.disabled = true; $('bSt').textContent = `Previewing ${bFiles[bPick]?.name || ''}…`;
+    try { const r = await processOne(bFiles[bPick] || bFiles[0], o); r.preview = true; compare(r); $('bSt').textContent = 'Preview ready. Happy with it? Run the whole batch.'; }
+    catch (err) { $('bSt').textContent = `Preview didn't work: ${err.message}`; }
+    b.disabled = false;
+  };
+
   $('bGo').onclick = async () => {
     if (!bFiles.length) { note('Add images first.'); return; }
-    const bg = $('bBg').value, ratio = $('bRatio').value, fit = $('bFit').value, pad = $('bPad').value, up = num($('bUp').value, 1), tol = num($('bTol').value, 40);
+    const { bg, ratio, up } = opts();
     if (!bg && !ratio && up === 1) { note('Pick at least one thing to change.'); return; }
     if (bg === 'ai' && !confirm(`AI cut-out costs about $0.10 per image on your OpenAI key (${bFiles.length} images ≈ $${(bFiles.length * 0.1).toFixed(2)}). Go?`)) return;
     const go = $('bGo'); go.disabled = true; bResults = []; $('bOut').innerHTML = ''; $('bDlRow').hidden = true;
     for (const [i, f] of bFiles.entries()) {
       $('bSt').textContent = `Working on ${i + 1} of ${bFiles.length}…`;
       try {
-        let blob = f;
-        if (bg === 'ai') {
-          const path = await putFile(`batch/in-${Date.now()}-${i}.png`, f);
-          const j = await studioCall('/shadow/image-cutout', { path });
-          blob = await (await fetch(j.url)).blob();
-        }
-        const bmp = await loadImg(blob);
-        let c = canvasOf(bmp.width, bmp.height); c.getContext('2d').drawImage(bmp, 0, 0);
-        if (bg === 'quick') c = quickCut(c, tol);
-        if (ratio) c = reRatio(c, ratio, fit, pad);
-        if (up > 1) c = enlarge(c, up);
-        const out = await toBlob(c), name = `${f.name.replace(/\.[^.]+$/, '')}${bg ? '-cut' : ''}${ratio ? `-${ratio.replace(':', 'x')}` : ''}${up > 1 ? `-${up}x` : ''}.png`;
-        bResults.push({ name, blob: out, w: c.width, h: c.height });
-        $('bOut').insertAdjacentHTML('beforeend', `<span class="bres"><img src="${URL.createObjectURL(out)}" alt="" data-bdl="${bResults.length - 1}"><i>${c.width}×${c.height}</i></span>`);
+        const r = await processOne(f, opts(), i);
+        bResults.push(r);
+        $('bOut').insertAdjacentHTML('beforeend', `<span class="bres"><img src="${URL.createObjectURL(r.blob)}" alt="" data-bdl="${bResults.length - 1}"><i>${r.w}×${r.h}</i></span>`);
       } catch (err) { $('bOut').insertAdjacentHTML('beforeend', `<span class="t">✕ ${esc(f.name)}: ${esc(err.message)}</span>`); }
     }
-    $('bSt').textContent = `Done: ${bResults.length} of ${bFiles.length}. Tap one to save it, or download all.`;
+    $('bSt').textContent = `Done: ${bResults.length} of ${bFiles.length}. Tap one to compare before/after and save it, or download all.`;
     $('bDlRow').hidden = !bResults.length; go.disabled = false;
   };
-  $('bOut').addEventListener('click', (e) => { const im = e.target.closest('[data-bdl]'); if (im) { const r = bResults[+im.dataset.bdl]; window.saveBlob(r.blob, r.name); } });
+  $('bOut').addEventListener('click', (e) => { const im = e.target.closest('[data-bdl]'); if (im) compare(bResults[+im.dataset.bdl]); });
   $('bZip').onclick = async () => { const z = await window.makeZip(bResults.map((r) => ({ name: r.name, blob: r.blob }))); window.saveBlob(z, `batch-${today()}.zip`); };
 
   // ───────────────────────── Ads ─────────────────────────
