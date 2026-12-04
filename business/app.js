@@ -846,9 +846,11 @@ $('libList').addEventListener('click', async (e) => {
   }
   if (e.target.closest('[data-lmatch]')) {
     const g = num(box.querySelector('[data-mg]').value), h = parseTime(box.querySelector('[data-mt]').value) / 60;
-    if (!g || !h) { box.querySelector('[data-mg]').focus(); return; }
-    await saveSettings({ bizLibMatch: { ...(settings.bizLibMatch || {}), [d.id]: { g, h, rawG: t.raw.g, rawH: t.raw.h, at: today() } } });
-    libBody(d, box); return;
+    if (!g || !h) { (g ? box.querySelector('[data-mt]') : box.querySelector('[data-mg]')).focus(); note('Enter both Bambu grams and time (e.g. 1h2m).'); return; }
+    await saveSettings({ bizLibMatch: { ...(settings.bizLibMatch || {}), [d.id]: { g, h, rawG: t.raw.g, rawH: t.raw.h, at: today(), sup: t.st.sup, inf: t.st.inf } } });
+    libBody(d, box);
+    const ok = box.querySelector('.tot'); if (ok) ok.insertAdjacentHTML('afterend', `<div class="t" style="color:var(--cyan)">✓ Matched: ${g} g · ${hm(h)} saved for ${esc(d.name)}. Other designs now adjust from it too.</div>`);
+    return;
   }
   if (e.target.closest('[data-lunmatch]')) { const m = { ...(settings.bizLibMatch || {}) }; delete m[d.id]; await saveSettings({ bizLibMatch: m }); libBody(d, box); return; }
   if (e.target.closest('[data-lbambu]')) { box.querySelector('[data-lfile]').click(); return; }
@@ -883,6 +885,7 @@ $('libList').addEventListener('change', async (e) => {
     catch (err) { st.textContent = `Didn't work: ${err.message}`; b.disabled = false; }
     return;
   }
+  if (e.target.matches('[data-mg], [data-mt]')) return;   // typing Bambu's numbers must not redraw (that wiped them)
   if (e.target.dataset.pick !== undefined) box._st.pick[+e.target.dataset.pick] = e.target.checked;
   if (e.target.dataset.opt === 'inf') box._st.inf = e.target.value;
   if (e.target.dataset.opt === 'mat') box._st.mat = e.target.value;
