@@ -66,7 +66,7 @@ $('login').addEventListener('submit', async (e) => {
 });
 
 // ── Tabs ──
-const TABS = ['quote', 'library', 'models', 'supplies', 'proofs', 'ideas', 'names', 'images'];
+const TABS = ['quote', 'library', 'models', 'supplies', 'proofs', 'ideas', 'names', 'images', 'orders', 'batch', 'ads'];
 function show(tab) {
   for (const t of TABS) { $(`tab-${t}`).hidden = t !== tab; document.querySelector(`[data-tab="${t}"]`).classList.toggle('active', t === tab); }
   try { localStorage.setItem('biz-tab', tab); } catch { /* fine */ }
@@ -1128,6 +1128,7 @@ async function loadAll() {
     if (low.length) note(`Running low: ${low.map((r) => r.type).join(', ')}. Check Supplies.`);
   } catch (err) { note(err.message); }
   window.bizReady && window.bizReady();
+  window.extraLoad && window.extraLoad();
 }
 $('mat').innerHTML = $('qmat').innerHTML = Object.keys(FILAMENTS).map((k) => `<option>${k}</option>`).join('');
 show((() => { try { return localStorage.getItem('biz-tab') || 'quote'; } catch { return 'quote'; } })());
