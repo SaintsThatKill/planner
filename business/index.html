@@ -215,7 +215,7 @@
   .pchat textarea { width: 100%; font-size: 16px; }
   .pchat .row3 { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; } .pchat .row3 button { flex: 1; }
   .newdot { color: var(--cyan); font: .72rem var(--mono); }
-  .imbar { display: flex; gap: 6px; } .imbar select { flex: 1; min-width: 0; font-size: 16px; }
+  .imbar { display: flex; gap: 6px; } .imbar button.on { background: var(--red); color: var(--ink); border-color: var(--red); } .imbar select { flex: 1; min-width: 0; font-size: 16px; }
   .imthread { display: flex; flex-direction: column; gap: 10px; margin: 10px 0; max-height: 70vh; overflow-y: auto; }
   .imu { align-self: flex-end; max-width: 88%; border: 1px solid var(--border); padding: 8px 10px; font-size: .9rem; white-space: pre-wrap; overflow-wrap: anywhere; }
   .imu small, .ima small { display: block; font: .68rem var(--mono); color: var(--muted); }
@@ -434,10 +434,16 @@
         <div class="imbar"><select id="imChat"></select><button class="ghost" id="imNew">+ New</button><button class="ghost" id="imDelChat" title="Delete this chat">🗑</button></div>
         <div id="imThread" class="imthread"><div class="t">Describe a logo or a 4×5 design. Pick a strain name and one of your saved prompts, and it writes the full prompt for you in your style. Tap a result to zoom, ✏️ to change it.</div></div>
         <div class="imcompose">
+          <div class="imbar" style="margin-bottom:6px"><button class="ghost on" id="imModeOne">One design</button><button class="ghost" id="imModeSet">🎨 Collection</button></div>
+          <div id="imSetOpts" hidden style="margin-bottom:6px">
+            <div class="t">Several designs that go together: same style, colors, frame and lettering, each with its own original cartoon character.</div>
+            <div class="imopts"><select id="imSetN"><option value="2">2 designs</option><option value="3">3 designs</option><option value="4" selected>4 designs</option><option value="6">6 designs</option><option value="8">8 designs</option></select>
+            <input id="imSetNames" list="imNames" placeholder="Strain names, comma separated (optional)" autocomplete="off"></div>
+          </div>
           <div id="imAttach" class="imattach"></div>
           <textarea id="imText" rows="3" placeholder="e.g. logo with chrome letters, purple smoke, cartoon frog mascot"></textarea>
           <div class="imopts">
-            <select id="imSize" title="Size"><option value="square">Logo 1:1</option><option value="4x5">4×5 design</option><option value="wide">Wide 3:2</option></select>
+            <select id="imSize" title="Size"><option value="4x5">4×5 Mylar</option><option value="square">Logo 1:1</option><option value="wide">Wide 3:2</option></select>
             <input id="imName" list="imNames" placeholder="Strain name (optional)" autocomplete="off"><datalist id="imNames"></datalist>
             <select id="imPrompt" title="Your saved prompt"><option value="">No saved prompt</option></select>
             <select id="imN" title="How many"><option value="1">1 image</option><option value="2">2 images</option><option value="4">4 images</option></select>
@@ -499,6 +505,6 @@
 </script>
 <script src="zip.js?v=1"></script>
 <script src="zoom.js?v=1"></script>
-<script src="app.js?v=31"></script>
+<script src="app.js?v=32"></script>
 </body>
 </html>

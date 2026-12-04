@@ -1194,6 +1194,7 @@ async function loadImages() {
   [imChats, imPrompts, imArt] = await Promise.all([items('image_chats'), items('image_prompts'), items('art_refs')]);
   imChats.sort((x, y) => String(y.updated || y.createdAt).localeCompare(String(x.updated || x.createdAt)));
   renderImChats(); renderImPrompts(); renderArt(); renderImNames();
+  if (settings.bizImSize) $('imSize').value = settings.bizImSize;
 }
 function renderImNames() { $('imNames').innerHTML = [...new Set((fnKept || []).map((n) => n.name))].map((n) => `<option value="${esc(n)}">`).join(''); }
 function renderImChats() {
@@ -1205,7 +1206,7 @@ async function renderImThread() {
   if (!c) { box.innerHTML = '<div class="t">New chat. Describe a logo or a 4×5 design. Pick a strain name and one of your saved prompts, and it writes the full prompt in your style. Tap a result to zoom, ✏️ to change it.</div>'; return; }
   box.innerHTML = (c.msgs || []).map((m, i) => (m.role === 'user'
     ? `<div class="imu"><small>You${m.name ? ` · ${esc(m.name)}` : ''}${m.editOf ? ' · editing' : ''}${m.refs?.length ? ` · ${m.refs.length} ref` : ''}</small>${esc(m.text)}</div>`
-    : `<div class="ima"><div class="imgs ${m.images.length === 1 ? 'one' : ''}">${m.images.map((p, j) => `<div class="imcell"><img class="r${m.size}" data-imv="${esc(p)}" data-size="${m.size}" alt=""><div class="acts2"><button data-imedit="${esc(p)}">✏️ Edit</button><button data-imref="${esc(p)}">📎 Ref</button><button data-imsave="${esc(p)}" data-size="${m.size}">⬇</button><button data-improof="${esc(p)}" title="Send as a proof">📨</button></div></div>`).join('')}</div>
+    : `<div class="ima">${m.collection ? `<small>Collection · ${esc(m.series || '').slice(0, 160)}</small>` : ''}<div class="imgs ${m.images.length === 1 ? 'one' : ''}">${m.images.map((p, j) => `<div class="imcell">${m.titles?.[j] ? `<small style="padding:3px 5px">${esc(m.titles[j])}</small>` : ''}<img class="r${m.size}" data-imv="${esc(p)}" data-size="${m.size}" alt=""><div class="acts2"><button data-imedit="${esc(p)}">✏️ Edit</button><button data-imref="${esc(p)}">📎 Ref</button><button data-imsave="${esc(p)}" data-size="${m.size}">⬇</button><button data-improof="${esc(p)}" title="Send as a proof">📨</button></div></div>`).join('')}</div>
        <button class="ghost" data-imshow="${i}" style="margin-top:4px;font-size:.72rem">Show prompt</button><div class="imprompt" hidden data-impr="${i}">${esc(m.prompt || '')}</div></div>`)).join('');
   for (const img of box.querySelectorAll('img[data-imv]')) imSrc(img.dataset.imv).then((u) => { img.src = u; });
   box.scrollTop = box.scrollHeight;
@@ -1278,7 +1279,25 @@ $('imThread').onclick = async (e) => {
   }
   if (t.dataset.imshow) { const pr = $('imThread').querySelector(`[data-impr="${t.dataset.imshow}"]`); pr.hidden = !pr.hidden; t.textContent = pr.hidden ? 'Show prompt' : 'Hide prompt'; }
 };
+let imSet = false;
+const imMode = (set) => { imSet = set; $('imModeOne').classList.toggle('on', !set); $('imModeSet').classList.toggle('on', set); $('imSetOpts').hidden = !set; $('imGo').textContent = set ? 'Create collection' : 'Create'; $('imN').hidden = set; $('imText').placeholder = set ? 'Describe the collection, e.g. "Cartoon Ice Cream drop for Frost Co: drippy 90s cartoon style, pastel colors, each character holding a cone"' : 'e.g. logo with chrome letters, purple smoke, cartoon frog mascot'; };
+$('imModeOne').onclick = () => imMode(false); $('imModeSet').onclick = () => imMode(true);
+$('imSize').value = settings.bizImSize || '4x5';
+$('imSize').onchange = () => saveSettings({ bizImSize: $('imSize').value }).catch(() => {});
+async function imCollection() {
+  const text = $('imText').value.trim(); if (!text) { $('imText').focus(); return; }
+  const b = $('imGo'), st = $('imSt'), n = +$('imSetN').value; b.disabled = true;
+  st.textContent = `Planning the set, then drawing ${n} designs… (1–3 min)`;
+  try {
+    const j = await studioCall('/shadow/image-collection', { prompt: text, count: n, names: $('imSetNames').value, size: $('imSize').value, quality: $('imQ').value, promptId: $('imPrompt').value || null, useStyle: $('imStyle').checked, styleRefs: $('imStyleRefs').checked, refs: imRefs });
+    imCur = j.chatId; $('imText').value = ''; imRefs = []; renderImAttach();
+    imChats = await items('image_chats'); imChats.sort((x, y) => String(y.updated || y.createdAt).localeCompare(String(x.updated || x.createdAt)));
+    renderImChats(); st.textContent = j.failed ? `${j.failed} design${j.failed > 1 ? 's' : ''} didn't come out. Tap Show prompt for why.` : '';
+  } catch (err) { st.textContent = `Didn't work: ${err.message}`; }
+  finally { b.disabled = false; }
+}
 $('imGo').onclick = async () => {
+  if (imSet) return imCollection();
   const text = $('imText').value.trim(); if (!text) { $('imText').focus(); return; }
   const b = $('imGo'), st = $('imSt'); b.disabled = true;
   const n = +$('imN').value; st.textContent = `Writing the prompt and drawing ${n > 1 ? `${n} images` : 'it'}… (30–90 s)`;
