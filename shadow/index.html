@@ -225,7 +225,7 @@
       <button class="talk" id="talk">◉ Talk to Shadow</button>
       <button class="brief" id="briefBtn" hidden>▶ Morning briefing</button>
     </div>
-    <div class="heardrow"><button class="odr" id="outdoorBtn" aria-pressed="false">🌬 Outdoor mode: off</button><span class="heard" id="heardLine"></span></div>
+    <div class="heardrow"><button class="odr" id="outdoorBtn" aria-pressed="false">🌬 Outdoor mode: off</button><button class="odr" id="voiceBtn">🔊 Voice: phone (free)</button><span class="heard" id="heardLine"></span></div>
     <form class="typebar" id="typebar"><label class="cam" title="Show him a photo">📷<input type="file" id="photo" accept="image/*" hidden></label><input id="typed" placeholder="Type to Shadow…" autocomplete="off" enterkeyhint="send"><button type="submit">Send</button></form>
     <div class="vstat" id="vstat"></div>
     <form class="vlogin" id="vlogin" hidden>
@@ -673,6 +673,7 @@ async function speak(text, thenListen = true) {
   }
   const token = await plannerToken();
   if (me !== speakSeq) return;
+  if (!paidVoice()) return speakLocal(text, thenListen);   // phone voice picked (free)
   if (localStorage.getItem('shadow-voice-out') === new Date().toLocaleDateString('en-CA')) return speakLocal(text, thenListen);   // ElevenLabs credits ran out today
   if (!token) { voiceNote('Phone voice for now: sign in below to use Johnny V2.'); document.getElementById('vlogin').hidden = false; return speakLocal(text, thenListen); }
   setMode('thinking');
@@ -814,6 +815,11 @@ let emptyTries = 0, ptt = null;
 // needs a clearer voice to trigger, and nudges you toward hold-to-talk (which skips the guessing).
 let outdoor = localStorage.getItem('shadow-outdoor') === '1';
 function showOutdoor() { const b = document.getElementById('outdoorBtn'); if (!b) return; b.classList.toggle('on', outdoor); b.setAttribute('aria-pressed', String(outdoor)); b.textContent = `🌬 Outdoor mode: ${outdoor ? 'on · hold Talk to speak' : 'off'}`; }
+// Voice: the phone's own voice by default (free); Johnny V2 (ElevenLabs, paid per character) only when switched on
+const paidVoice = () => localStorage.getItem('shadow-voice-pick') === 'eleven';
+function showVoice() { const b = document.getElementById('voiceBtn'); if (b) { b.textContent = paidVoice() ? '🔊 Voice: Johnny V2 (ElevenLabs, paid)' : '🔊 Voice: phone (free)'; b.classList.toggle('on', paidVoice()); } }
+document.getElementById('voiceBtn').onclick = () => { localStorage.setItem('shadow-voice-pick', paidVoice() ? 'phone' : 'eleven'); showVoice(); };
+showVoice();
 document.getElementById('outdoorBtn').onclick = () => { outdoor = !outdoor; localStorage.setItem('shadow-outdoor', outdoor ? '1' : '0'); showOutdoor(); };
 showOutdoor();
 // ElevenLabs hearing out of credits (401/402): use the iPhone's own speech recognition for the rest of the day
@@ -1345,6 +1351,7 @@ let pokeBusy = false;
 async function voiceClip(text) {
   const key = `${location.pathname}voice/${encodeURIComponent(text)}`;
   try { const c = await caches.open('shadow-voice'); const hit = await c.match(key); if (hit) return await hit.blob(); } catch { /* no cache */ }
+  if (!paidVoice()) return null;
   const token = await plannerToken(); if (!token) return null;
   const r = await fetch(`${SHADOW_API.replace(/\/$/, '')}/shadow/tts`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ text }) });
   if (!r.ok) return null;
