@@ -1,5 +1,5 @@
 // Shadow app: keeps the page and hologram available offline; live data always comes from the network.
-const CACHE = 'shadow-v10';
+const CACHE = 'shadow-v11';
 const BASE = new URL(self.registration.scope).pathname;
 const SHELL = ['./', './index.html', './wraith-points.bin?v=2', './manifest.webmanifest', './icon-192-v2.png?v=2', './icon-512-v2.png?v=2'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });

@@ -1004,7 +1004,7 @@ document.getElementById('typebar').addEventListener('submit', async (ev) => {
   unlockAudio();
   say.innerHTML = `<span style="color:var(--muted)">“${text.replace(/</g, '&lt;')}”</span>`;
   setMode('thinking');
-  try { const reply = await ask(text, true); speak(reply, false); }
+  try { const reply = await ask(text, true); speak(reply, false); if (/\?\s*$/.test(reply)) { box.placeholder = 'Answer Shadow…'; setTimeout(() => box.focus(), 400); } else box.placeholder = 'Type to Shadow…'; }
   catch (e) { voiceNote(`Brain offline: ${e.message}`); setMode('idle'); }
 });
 
