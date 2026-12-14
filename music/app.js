@@ -859,25 +859,30 @@ function fxFrame(ts) {
   const nowE = val(pos); fxAvg = fxAvg * 0.94 + nowE * 0.06;
   if (playing && nowE > fxAvg * 1.3 + 0.07) fxSpike = ts;
   const g = playing ? Math.max(0, 1 - (ts - fxSpike) / 280) : 0;
-  // over the video: torn slices of the real frame, color split and scanlines
+  // over the video: no tint; on hits the real picture tears and shifts, only around the edges (middle stays clean)
   const r = vid.getBoundingClientRect(), W = Math.max(1, Math.round(r.width * dpr)), H = Math.max(1, Math.round(r.height * dpr));
   if (fxO.width !== W || fxO.height !== H) { fxO.width = W; fxO.height = H; }
   fxo.clearRect(0, 0, W, H);
   const vw = vid.videoWidth, vh = vid.videoHeight;
   if (g > 0.05 && vw) {
-    const n = 2 + Math.floor(g * 6);
+    const ex = W * 0.17, ey = H * 0.11;
+    fxo.save();
+    const edge = new Path2D(); edge.rect(0, 0, W, H); edge.rect(ex, ey, W - 2 * ex, H - 2 * ey);
+    fxo.clip(edge, 'evenodd');
+    const n = 3 + Math.floor(g * 7);
     for (let k = 0; k < n; k++) {
-      const y = Math.random() * H, hS = (6 + Math.random() * 34) * dpr, dx = (Math.random() - 0.5) * 60 * g * dpr;
-      try { fxo.drawImage(vid, 0, (y / H) * vh, vw, (hS / H) * vh, dx, y, W, hS); } catch { /* frame not ready */ }
-      const c = pal[k % 3]; fxo.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},${0.22 * g})`; fxo.fillRect(dx, y, W, hS);
+      try {
+        if (k % 3 === 2) {   // a column slips up/down (top and bottom edges)
+          const x0 = Math.random() * W, wS = (8 + Math.random() * 40) * dpr, dy = (Math.random() - 0.5) * 50 * g * dpr;
+          fxo.drawImage(vid, (x0 / W) * vw, 0, (wS / W) * vw, vh, x0, dy, wS, H);
+        } else {             // a row slides sideways (left and right edges)
+          const y = Math.random() * H, hS = (6 + Math.random() * 36) * dpr, dx = (Math.random() - 0.5) * 70 * g * dpr;
+          fxo.drawImage(vid, 0, (y / H) * vh, vw, (hS / H) * vh, dx, y, W, hS);
+        }
+      } catch { /* frame not ready */ }
     }
-    fxo.globalCompositeOperation = 'screen';
-    fxo.fillStyle = `rgba(${pal[0].join(',')},${0.16 * g})`; fxo.fillRect(-6 * g * dpr, 0, W, H);
-    fxo.fillStyle = `rgba(${pal[1].join(',')},${0.16 * g})`; fxo.fillRect(6 * g * dpr, 0, W, H);
-    fxo.globalCompositeOperation = 'source-over';
-    fxo.fillStyle = `rgba(${pal[2].join(',')},${0.35 * g})`; fxo.fillRect(0, Math.random() * H, W, 2 * dpr);
+    fxo.restore();
   }
-  fxo.fillStyle = 'rgba(0,0,0,0.13)'; for (let y = 0; y < H; y += 3 * dpr) fxo.fillRect(0, y, W, dpr);
   // the strip under the video
   const SW = Math.max(1, Math.round(fxS.clientWidth * dpr)), SH = Math.max(1, Math.round(64 * dpr));
   if (fxS.width !== SW || fxS.height !== SH) { fxS.width = SW; fxS.height = SH; }
