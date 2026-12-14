@@ -264,7 +264,7 @@ function startAt(el, s) { if (!s) return; const go = () => { try { el.currentTim
 const au = $('au'), vid = $('vid');
 let curBlob = null;
 let queue = [], qi = -1, curUrl = null, curId = null, ctxName = '', watching = false, unlocked = false;
-let listenOnly = false;
+let listenOnly = false, videoFx = false;
 let shuffle = false, repeat = 'off', sleepAt = 0, sleepEnd = false;
 const act = () => (watching ? vid : au);
 const cur = () => byId(curId);
@@ -335,9 +335,9 @@ function setShuffle(on) {
   shuffle = on;
   if (curId && baseOrder.length) queue = on ? [curId, ...shuffled(baseOrder.filter((x) => x !== curId))] : [...baseOrder];
   if (curId) qi = queue.indexOf(curId);
-  kvPut('prefs', { shuffle, repeat, listenOnly }); renderNow();
+  kvPut('prefs', { shuffle, repeat, listenOnly, videoFx }); renderNow();
 }
-function setRepeat(r) { repeat = r; kvPut('prefs', { shuffle, repeat, listenOnly }); renderNow(); }
+function setRepeat(r) { repeat = r; kvPut('prefs', { shuffle, repeat, listenOnly, videoFx }); renderNow(); }
 // Watch mode: the same file in a <video>; the lock screen keeps using <audio>, so switching back hands the position over
 function setWatching(on, quiet = false) {
   const t = cur(); if (on && t?.kind !== 'video') return;
@@ -360,7 +360,7 @@ function clipDone(el) {
 }
 for (const el of [au, vid]) {
   el.addEventListener('ended', () => { if (el === act()) clipDone(el); });
-  el.addEventListener('play', () => { if (el === act()) { renderNow(); sendState(); vizStart(); } });
+  el.addEventListener('play', () => { if (el === act()) { renderNow(); sendState(); vizStart(); fxStart(); } });
   el.addEventListener('pause', () => { if (el === act()) { renderNow(); sendState(); } });
   el.addEventListener('timeupdate', () => { if (el === act()) tick(); });
   el.addEventListener('loadedmetadata', () => { const t = cur(); if (t && el === act() && Number.isFinite(el.duration) && Math.abs((t.duration || 0) - el.duration) > 1) { t.duration = el.duration; saveLib(false); } });
@@ -453,7 +453,8 @@ function renderNow() {
   $('miniT').textContent = t.title; $('miniA').textContent = t.artist || (t.kind === 'video' ? 'Video' : '');
   $('miniPP').innerHTML = playing ? IC.pause : IC.play; $('pp').innerHTML = playing ? IC.pause : IC.play;
   if (vizFor !== t.id) vizSet(t);
-  vizStart();
+  vizStart(); fxShow();
+  $('fxBtn').hidden = !(t.kind === 'video' && watching); $('fxBtn').classList.toggle('on', videoFx); $('fxBtn').textContent = videoFx ? '⚡ Glitch FX on' : '⚡ Glitch FX';
   $('pT').textContent = t.title; $('pA').textContent = [t.artist, t.album].filter(Boolean).join(' · ') || (t.kind === 'video' ? 'Video' : 'Unknown artist');
   $('ctx').textContent = `${ctxName || 'Library'} · ${qi + 1}/${queue.length}`;
   $('player').querySelector('.card').classList.toggle('playing', playing);
@@ -478,7 +479,7 @@ $('shuf').onclick = () => setShuffle(!shuffle);
 const repWords = { off: 'Repeat off', all: 'Repeating the list', one: 'Looping this song over and over' };
 $('rep').onclick = () => { setRepeat(repeat === 'off' ? 'all' : repeat === 'all' ? 'one' : 'off'); say('playerNote', repWords[repeat]); };
 $('loop').onclick = () => { setRepeat(repeat === 'one' ? 'off' : 'one'); say('playerNote', repWords[repeat]); };
-$('watch').onclick = () => { listenOnly = watching; kvPut('prefs', { shuffle, repeat, listenOnly }); setWatching(!watching); };
+$('watch').onclick = () => { listenOnly = watching; kvPut('prefs', { shuffle, repeat, listenOnly, videoFx }); setWatching(!watching); };
 vid.addEventListener('click', togglePlay);
 $('plMore').onclick = () => { if (curId) openTrack(curId); };
 $('addToPl').onclick = () => { if (curId) openTrack(curId, true); };
@@ -840,6 +841,61 @@ function vizFrame(ts) {
   if (playing) vizRaf = requestAnimationFrame(vizFrame);
 }
 
+// ── Glitch FX for videos (optional, ⚡ button): a sound strip under the video + the video tears/splits on hits ──
+const fxO = $('fxOver'), fxS = $('fxStrip'), fxo = fxO.getContext('2d'), fxs = fxS.getContext('2d');
+let fxRaf = 0, fxAvg = 0.3, fxSpike = 0;
+function fxShow() {
+  const on = watching && videoFx && cur()?.kind === 'video';
+  fxO.hidden = !on; fxS.hidden = !on; $('player').querySelector('.card').classList.toggle('fxon', on);
+  if (on) fxStart(); else { fxo.clearRect(0, 0, fxO.width, fxO.height); }
+}
+function fxStart() { if (!fxRaf && watching && videoFx && !$('player').hidden) fxRaf = requestAnimationFrame(fxFrame); }
+function fxFrame(ts) {
+  fxRaf = 0;
+  const t = cur(); if (!t || !watching || !videoFx || $('player').hidden || document.hidden) return;
+  const dpr = Math.min(2, window.devicePixelRatio || 1), env = envs.get(t.id), pos = vid.currentTime || 0, playing = !vid.paused;
+  const light = document.documentElement.dataset.mode === 'light', pal = vizPal || themePal();
+  const val = (s) => Math.max(0, Math.min(1, env ? envAt(env, s) : synth(s)));
+  const nowE = val(pos); fxAvg = fxAvg * 0.94 + nowE * 0.06;
+  if (playing && nowE > fxAvg * 1.3 + 0.07) fxSpike = ts;
+  const g = playing ? Math.max(0, 1 - (ts - fxSpike) / 280) : 0;
+  // over the video: torn slices of the real frame, color split and scanlines
+  const r = vid.getBoundingClientRect(), W = Math.max(1, Math.round(r.width * dpr)), H = Math.max(1, Math.round(r.height * dpr));
+  if (fxO.width !== W || fxO.height !== H) { fxO.width = W; fxO.height = H; }
+  fxo.clearRect(0, 0, W, H);
+  const vw = vid.videoWidth, vh = vid.videoHeight;
+  if (g > 0.05 && vw) {
+    const n = 2 + Math.floor(g * 6);
+    for (let k = 0; k < n; k++) {
+      const y = Math.random() * H, hS = (6 + Math.random() * 34) * dpr, dx = (Math.random() - 0.5) * 60 * g * dpr;
+      try { fxo.drawImage(vid, 0, (y / H) * vh, vw, (hS / H) * vh, dx, y, W, hS); } catch { /* frame not ready */ }
+      const c = pal[k % 3]; fxo.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},${0.22 * g})`; fxo.fillRect(dx, y, W, hS);
+    }
+    fxo.globalCompositeOperation = 'screen';
+    fxo.fillStyle = `rgba(${pal[0].join(',')},${0.16 * g})`; fxo.fillRect(-6 * g * dpr, 0, W, H);
+    fxo.fillStyle = `rgba(${pal[1].join(',')},${0.16 * g})`; fxo.fillRect(6 * g * dpr, 0, W, H);
+    fxo.globalCompositeOperation = 'source-over';
+    fxo.fillStyle = `rgba(${pal[2].join(',')},${0.35 * g})`; fxo.fillRect(0, Math.random() * H, W, 2 * dpr);
+  }
+  fxo.fillStyle = 'rgba(0,0,0,0.13)'; for (let y = 0; y < H; y += 3 * dpr) fxo.fillRect(0, y, W, dpr);
+  // the strip under the video
+  const SW = Math.max(1, Math.round(fxS.clientWidth * dpr)), SH = Math.max(1, Math.round(64 * dpr));
+  if (fxS.width !== SW || fxS.height !== SH) { fxS.width = SW; fxS.height = SH; }
+  fxs.globalCompositeOperation = 'source-over'; fxs.fillStyle = light ? '#f3eded' : '#050203'; fxs.fillRect(0, 0, SW, SH);
+  const N = 72, bw = SW / N, mid = SH / 2, amp = SH * 0.86, step = 0.05;
+  fxs.globalCompositeOperation = light ? 'multiply' : 'lighter';
+  [[pal[0], -1, 0.75], [pal[1], 1, 0.7], [pal[2], 0, 0.9]].forEach(([c, dir, alpha], pi) => {
+    const off = dir * (1 * dpr + g * 9 * dpr); fxs.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},${alpha})`;
+    for (let i = 0; i < N; i++) { const s = pos + (i - N / 2) * step, v = playing || pos > 0.05 ? val(s) : 0.06; const hh = Math.max(2 * dpr, amp * v * (pi === 2 ? 0.8 : 1) + (pi === 1 && env ? amp * 0.15 * envAt(env, s, 'h') : 0)); fxs.fillRect(i * bw + off + bw * 0.18, mid - hh / 2, bw * 0.64, hh); }
+  });
+  fxs.globalCompositeOperation = 'source-over';
+  fxs.fillStyle = `rgba(${pal[2].join(',')},0.9)`; fxs.fillRect(SW / 2 - dpr, 3 * dpr, 2 * dpr, SH - 6 * dpr);
+  if (g > 0.05) for (let k = 0; k < 2; k++) { const y = Math.random() * SH, hS = (3 + Math.random() * 10) * dpr; fxs.drawImage(fxS, 0, y, SW, hS, (Math.random() - 0.5) * 30 * g * dpr, y, SW, hS); }
+  fxs.fillStyle = 'rgba(0,0,0,0.2)'; for (let y = 0; y < SH; y += 3 * dpr) fxs.fillRect(0, y, SW, dpr);
+  if (playing) fxRaf = requestAnimationFrame(fxFrame);
+}
+$('fxBtn').onclick = () => { videoFx = !videoFx; kvPut('prefs', { shuffle, repeat, listenOnly, videoFx }); fxShow(); renderNow(); say('playerNote', videoFx ? `Glitch FX on${envs.get(curId) || (cur()?.size || 0) <= 90e6 ? '' : ' (this video is too big to read its sound, so the strip is just for show)'}.` : 'Glitch FX off.'); };
+
 $('backupAll').onclick = async () => {
   const todo = lib.tracks.filter((t) => !t.cloud && onPhone.has(t.id) && t.size <= CLOUD_MAX);
   if (!signedIn()) return say('cloudNote', 'Sign in first.');
@@ -1057,7 +1113,7 @@ $('miniPP').innerHTML = IC.play; $('miniNext').innerHTML = IC.next; $('pp').inne
   try {
     lib = { ...lib, ...((await kvGet('lib')) || {}) };
     onPhone = new Set(await fileKeys());
-    const prefs = (await kvGet('prefs')) || {}; shuffle = !!prefs.shuffle; repeat = prefs.repeat || 'off'; listenOnly = !!prefs.listenOnly;
+    const prefs = (await kvGet('prefs')) || {}; shuffle = !!prefs.shuffle; repeat = prefs.repeat || 'off'; listenOnly = !!prefs.listenOnly; videoFx = !!prefs.videoFx;
     await Promise.all(lib.tracks.map(async (t) => { const a = await kvGet(`art:${t.id}`); if (a) arts.set(t.id, a); }));
     await Promise.all(lib.playlists.map(async (p) => { const a = await kvGet(`plart:${p.id}`); if (a) plArts.set(p.id, a); }));
   } catch (err) { say('addNote', `Phone storage problem: ${err.message || err}`, 0); }

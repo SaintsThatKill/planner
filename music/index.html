@@ -117,13 +117,17 @@
   #player > .card { max-height: 100vh; height: 100vh; border-radius: 0; display: flex; flex-direction: column; padding-top: calc(env(safe-area-inset-top) + 10px); }
   .pl-top { display: flex; justify-content: space-between; align-items: center; }
   .pl-top .ctx { font: .72rem var(--mono); color: var(--muted); letter-spacing: .1em; text-transform: uppercase; text-align: center; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .stagebox { flex: 1; min-height: 0; display: grid; place-items: center; padding: 14px 0; }
+  .stagebox { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 14px 0; }
+  .vidwrap { position: relative; display: inline-block; max-width: 100%; line-height: 0; }
+  #fxOver { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; border-radius: 14px; }
+  #fxStrip { width: 100%; height: 64px; display: block; border-radius: 10px; }
+  .fxon #vid { max-height: calc(100vh - 474px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
   .bigart { width: min(78vw, 46vh, 360px); aspect-ratio: 1; border-radius: 18px; overflow: hidden; background: linear-gradient(135deg, var(--yellow), var(--surface-2)); display: grid; place-items: center; font-size: 4rem;
     box-shadow: 0 0 40px var(--red-glow); }
   .bigart img { width: 100%; height: 100%; object-fit: cover; }
   .playing .bigart { animation: breathe 3s ease-in-out infinite; } @keyframes breathe { 50% { box-shadow: 0 0 60px rgba(var(--cyan-rgb), .45); } }
   /* video keeps its own shape (portrait phone clips stay tall, landscape stays wide) */
-  #vid { display: block; width: auto; height: auto; max-width: 100%; max-height: calc(100vh - 330px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); border-radius: 14px; background: #000; box-shadow: 0 0 30px var(--red-glow); }
+  #vid { display: block; width: auto; height: auto; max-width: 100%; max-height: calc(100vh - 390px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); border-radius: 14px; background: #000; box-shadow: 0 0 30px var(--red-glow); }
   .ttl { font: 700 1.35rem var(--body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .art2 { color: var(--muted); font: .85rem var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* Scrubber: tap anywhere or drag from anywhere on it (iPhone's own slider only moves if you grab the dot) */
@@ -188,7 +192,7 @@
 <div class="sheet" id="player" hidden>
   <div class="card">
     <div class="pl-top"><button class="ghost" id="closePlayer" aria-label="Close">⌄</button><div class="ctx" id="ctx"></div><button class="ghost" id="plMore" aria-label="Song options">⋯</button></div>
-    <div class="stagebox"><div class="bigart" id="bigArt">♪</div><video id="vid" playsinline webkit-playsinline hidden></video></div>
+    <div class="stagebox"><div class="bigart" id="bigArt">♪</div><div class="vidwrap"><video id="vid" playsinline webkit-playsinline hidden></video><canvas id="fxOver" aria-hidden="true" hidden></canvas></div><canvas id="fxStrip" aria-hidden="true" hidden></canvas></div>
     <div class="ttl" id="pT">—</div><div class="art2" id="pA"></div>
     <div class="scrub" id="seek" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="rail"><i id="seekFill"></i><b id="seekKnob"></b></div></div>
     <div class="times"><span id="tNow">0:00</span><span id="tLeft">-0:00</span></div>
@@ -201,7 +205,7 @@
       <button id="next" aria-label="Next">⏭</button>
       <button class="tog" id="rep" aria-label="Repeat">🔁<small></small></button>
     </div>
-    <div class="extras"><button id="watch" hidden>🎬 Watch video</button><button id="loop">🔂 Loop song</button><button id="sleep">☾ Sleep timer</button><button id="addToPl">＋ Playlist</button></div>
+    <div class="extras"><button id="watch" hidden>🎬 Watch video</button><button id="fxBtn" hidden>⚡ Glitch FX</button><button id="loop">🔂 Loop song</button><button id="sleep">☾ Sleep timer</button><button id="addToPl">＋ Playlist</button></div>
     <div class="note" id="playerNote" role="status" style="text-align:center"></div>
   </div>
 </div>
@@ -262,7 +266,7 @@
   <div class="lbl">Shadow</div>
   <div class="small">Say "play my gym playlist", "skip", "pause the music" or "what's playing" to Shadow. Commands run while this app is open or playing.</div>
   <div class="small" id="shadowLine" style="margin-top:4px"></div>
-  <div class="small" style="margin-top:14px;opacity:.6">Saints//Music v9</div>
+  <div class="small" style="margin-top:14px;opacity:.6">Saints//Music v10</div>
 </div></div>
 
 <!-- colors -->
@@ -279,6 +283,6 @@
 </div></div>
 
 <input type="file" id="plCoverPick" accept="image/*" hidden>
-<script src="app.js?v=9"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>
