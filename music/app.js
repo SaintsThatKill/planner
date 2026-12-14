@@ -292,6 +292,8 @@ async function playIndex(i, autoplay = true) {
   }
   skipping = 0;
   if (curUrl) URL.revokeObjectURL(curUrl);
+  const mime = blob.type || t.mime || (/\.mp3$/i.test(t.fileName || '') ? 'audio/mpeg' : /\.m4a$/i.test(t.fileName || '') ? 'audio/mp4' : /\.mov$/i.test(t.fileName || '') ? 'video/quicktime' : t.kind === 'video' ? 'video/mp4' : 'audio/mpeg');
+  if (blob.type !== mime) blob = blob.slice(0, blob.size, mime);
   curBlob = blob; curUrl = URL.createObjectURL(blob); curId = t.id;
   if (watching && t.kind !== 'video') setWatching(false, true);
   au.src = curUrl; if (watching) vid.src = curUrl;
@@ -401,8 +403,7 @@ let lastPos = 0;
 function tick(force) {
   const el = act(), t = cur(), full = fullLen(el), s = clipStart(t), e = clipEnd(t, full), d = Math.max(0, e - s), p = Math.max(0, (el.currentTime || 0) - s);
   if (t && Number(t.trimEnd) && !el.paused && el.currentTime >= e - 0.12) { clipDone(el); return; }
-  if (!seeking) $('seek').value = d ? Math.round((Math.min(p, d) / d) * 1000) : 0;
-  $('tNow').textContent = fmtT(p); $('tLeft').textContent = `-${fmtT(Math.max(0, d - p))}`;
+  if (!seeking) { drawSeek(d ? Math.min(p, d) / d : 0); $('tNow').textContent = fmtT(p); $('tLeft').textContent = `-${fmtT(Math.max(0, d - p))}`; }
   $('miniProg').style.width = d ? `${Math.min(100, (p / d) * 100)}%` : '0';
   if (sleepAt && Date.now() >= sleepAt) { sleepAt = 0; el.pause(); say('playerNote', 'Sleep timer: stopped.'); }
   if ('mediaSession' in navigator && navigator.mediaSession.setPositionState && d && (force || Date.now() - lastPos > 4000)) {
@@ -411,14 +412,27 @@ function tick(force) {
 }
 let seeking = false;
 const clipD = () => { const t = cur(); return Math.max(0, clipEnd(t, fullLen()) - clipStart(t)); };
-// Scrubber: follow the finger, jump on release (iPhone doesn't always send 'change', so release events count too)
+// Custom scrubber: tap anywhere to jump, or drag from anywhere on the bar
 const seekEl = $('seek');
-const seekStart = () => { seeking = true; };
-const seekMove = () => { seeking = true; $('tNow').textContent = fmtT((clipD() * seekEl.value) / 1000); };
-const seekCommit = () => { if (!seeking) return; seeking = false; const d = clipD(); if (d) seekTo(clipStart(cur()) + (d * seekEl.value) / 1000); };
-seekEl.addEventListener('pointerdown', seekStart); seekEl.addEventListener('touchstart', seekStart, { passive: true });
-seekEl.addEventListener('input', seekMove);
-seekEl.addEventListener('change', seekCommit); seekEl.addEventListener('pointerup', () => setTimeout(seekCommit, 0)); seekEl.addEventListener('touchend', () => setTimeout(seekCommit, 0));
+let seekFrac = 0;
+function drawSeek(f) {
+  seekFrac = Math.max(0, Math.min(1, f || 0));
+  $('seekFill').style.width = `${seekFrac * 100}%`; $('seekKnob').style.left = `${seekFrac * 100}%`;
+  seekEl.setAttribute('aria-valuenow', String(Math.round(seekFrac * 100)));
+}
+const fracAt = (x) => { const r = seekEl.querySelector('.rail').getBoundingClientRect(); return r.width ? (x - r.left) / r.width : 0; };
+function seekPreview(x) { drawSeek(fracAt(x)); const d = clipD(); $('tNow').textContent = fmtT(d * seekFrac); $('tLeft').textContent = `-${fmtT(d * (1 - seekFrac))}`; }
+function seekCommit() { if (!seeking) return; seeking = false; seekEl.classList.remove('drag'); const d = clipD(); if (d) seekTo(clipStart(cur()) + d * Math.min(seekFrac, 0.999)); }
+if (window.PointerEvent) {
+  seekEl.addEventListener('pointerdown', (e) => { e.preventDefault(); seeking = true; seekEl.classList.add('drag'); try { seekEl.setPointerCapture(e.pointerId); } catch { /* fine */ } seekPreview(e.clientX); });
+  seekEl.addEventListener('pointermove', (e) => { if (seeking) seekPreview(e.clientX); });
+  seekEl.addEventListener('pointerup', seekCommit); seekEl.addEventListener('pointercancel', seekCommit); seekEl.addEventListener('lostpointercapture', seekCommit);
+} else {
+  seekEl.addEventListener('touchstart', (e) => { seeking = true; seekEl.classList.add('drag'); seekPreview(e.touches[0].clientX); }, { passive: true });
+  seekEl.addEventListener('touchmove', (e) => { if (seeking) { e.preventDefault(); seekPreview(e.touches[0].clientX); } }, { passive: false });
+  seekEl.addEventListener('touchend', seekCommit); seekEl.addEventListener('touchcancel', seekCommit);
+}
+seekEl.addEventListener('keydown', (e) => { const step = e.key === 'ArrowRight' ? 5 : e.key === 'ArrowLeft' ? -5 : 0; if (step) { e.preventDefault(); seekTo(act().currentTime + step); } });
 setInterval(() => { if (sleepAt && Date.now() >= sleepAt) tick(); }, 15000);
 
 // ── Now-playing UI ──

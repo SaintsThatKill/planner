@@ -122,7 +122,13 @@
   #vid { width: 100%; max-height: 52vh; border-radius: 14px; background: #000; }
   .ttl { font: 700 1.35rem var(--body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .art2 { color: var(--muted); font: .85rem var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  input[type=range] { width: 100%; accent-color: var(--red); height: 36px; margin: 8px 0 0; touch-action: none; }
+  /* Scrubber: tap anywhere or drag from anywhere on it (iPhone's own slider only moves if you grab the dot) */
+  .scrub { height: 48px; margin: 4px 0 -6px; display: flex; align-items: center; touch-action: none; cursor: pointer; -webkit-user-select: none; user-select: none; }
+  .scrub .rail { position: relative; width: 100%; height: 6px; border-radius: 3px; background: rgba(var(--red-rgb), .2); }
+  .scrub i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 3px; background: var(--red); box-shadow: 0 0 8px var(--red-glow); }
+  .scrub b { position: absolute; top: 50%; left: 0; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; background: var(--red); box-shadow: 0 0 10px var(--red-glow); transition: transform .12s; }
+  .scrub.drag b { transform: scale(1.45); }
+  .scrub.drag .rail { height: 8px; }
   .times { display: flex; justify-content: space-between; font: .72rem var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
   .ctrls { display: flex; justify-content: space-between; align-items: center; margin: 10px 0 6px; }
   .ctrls button { border: 0; background: none; font-size: 1.7rem; min-width: 54px; min-height: 54px; display: grid; place-items: center; color: var(--text); }
@@ -178,7 +184,7 @@
     <div class="pl-top"><button class="ghost" id="closePlayer" aria-label="Close">⌄</button><div class="ctx" id="ctx"></div><button class="ghost" id="plMore" aria-label="Song options">⋯</button></div>
     <div class="stagebox"><div class="bigart" id="bigArt">♪</div><video id="vid" playsinline webkit-playsinline hidden></video></div>
     <div class="ttl" id="pT">—</div><div class="art2" id="pA"></div>
-    <input type="range" id="seek" min="0" max="1000" value="0" aria-label="Seek">
+    <div class="scrub" id="seek" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="rail"><i id="seekFill"></i><b id="seekKnob"></b></div></div>
     <div class="times"><span id="tNow">0:00</span><span id="tLeft">-0:00</span></div>
     <div class="ctrls">
       <button class="tog" id="shuf" aria-label="Shuffle">🔀</button>
@@ -246,6 +252,7 @@
   <div class="lbl">Shadow</div>
   <div class="small">Say "play my gym playlist", "skip", "pause the music" or "what's playing" to Shadow. Commands run while this app is open or playing.</div>
   <div class="small" id="shadowLine" style="margin-top:4px"></div>
+  <div class="small" style="margin-top:14px;opacity:.6">Saints//Music v6</div>
 </div></div>
 
 <!-- colors -->
@@ -261,6 +268,6 @@
   <button class="linkish" id="resetColors">Back to the default colors</button>
 </div></div>
 
-<script src="app.js?v=4"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>
