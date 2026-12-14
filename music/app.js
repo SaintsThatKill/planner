@@ -264,6 +264,7 @@ function startAt(el, s) { if (!s) return; const go = () => { try { el.currentTim
 const au = $('au'), vid = $('vid');
 let curBlob = null;
 let queue = [], qi = -1, curUrl = null, curId = null, ctxName = '', watching = false, unlocked = false;
+let listenOnly = false;
 let shuffle = false, repeat = 'off', sleepAt = 0, sleepEnd = false;
 const act = () => (watching ? vid : au);
 const cur = () => byId(curId);
@@ -299,8 +300,11 @@ async function playIndex(i, autoplay = true) {
   const mime = blob.type || t.mime || (/\.mp3$/i.test(t.fileName || '') ? 'audio/mpeg' : /\.m4a$/i.test(t.fileName || '') ? 'audio/mp4' : /\.mov$/i.test(t.fileName || '') ? 'video/quicktime' : t.kind === 'video' ? 'video/mp4' : 'audio/mpeg');
   if (blob.type !== mime) blob = blob.slice(0, blob.size, mime);
   curBlob = blob; curUrl = URL.createObjectURL(blob); curId = t.id;
-  if (watching && t.kind !== 'video') setWatching(false, true);
-  au.src = curUrl; if (watching) vid.src = curUrl;
+  // Videos show as video (their own shape) unless he picked "Listen only"; songs get the sound strip
+  const wantWatch = t.kind === 'video' && !listenOnly && !document.hidden;
+  if (watching !== wantWatch) { vid.pause(); watching = wantWatch; vid.hidden = !watching; $('bigArt').hidden = watching; }
+  au.src = curUrl;
+  if (watching) { au.pause(); vid.src = curUrl; } else if (vid.getAttribute('src')) { vid.removeAttribute('src'); vid.load(); }
   startAt(act(), clipStart(t));
   t.plays = (t.plays || 0) + 1; t.lastPlayed = Date.now();
   lib.recent = [t.id, ...(lib.recent || []).filter((x) => x !== t.id)].slice(0, 60);
@@ -331,22 +335,22 @@ function setShuffle(on) {
   shuffle = on;
   if (curId && baseOrder.length) queue = on ? [curId, ...shuffled(baseOrder.filter((x) => x !== curId))] : [...baseOrder];
   if (curId) qi = queue.indexOf(curId);
-  kvPut('prefs', { shuffle, repeat }); renderNow();
+  kvPut('prefs', { shuffle, repeat, listenOnly }); renderNow();
 }
-function setRepeat(r) { repeat = r; kvPut('prefs', { shuffle, repeat }); renderNow(); }
+function setRepeat(r) { repeat = r; kvPut('prefs', { shuffle, repeat, listenOnly }); renderNow(); }
 // Watch mode: the same file in a <video>; the lock screen keeps using <audio>, so switching back hands the position over
 function setWatching(on, quiet = false) {
   const t = cur(); if (on && t?.kind !== 'video') return;
   const from = act(), wasPlaying = !from.paused, pos = from.currentTime;
   watching = on;
-  if (on) { au.pause(); vid.src = curUrl; vid.currentTime = pos; vid.hidden = false; $('bigArt').hidden = true; if (wasPlaying) vid.play().catch(() => {}); }
+  if (on) { au.pause(); if (vid.src !== curUrl) vid.src = curUrl; startAt(vid, pos); vid.hidden = false; $('bigArt').hidden = true; if (wasPlaying) vid.play().catch(() => {}); }
   else { vid.pause(); au.currentTime = pos; vid.hidden = true; $('bigArt').hidden = false; setTimeout(vizStart, 50); if (wasPlaying && !quiet) au.play().catch(() => {}); vid.removeAttribute('src'); vid.load(); }
   renderNow();
 }
 // Leaving the app while watching: keep the sound going on <audio> (iPhone stops video in the background)
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && watching && !vid.paused) { const pos = vid.currentTime; watching = false; vid.pause(); au.currentTime = pos; au.play().catch(() => {}); vid.hidden = true; $('bigArt').hidden = false; }
-  if (!document.hidden) { pollShadow(); renderNow(); }
+  if (!document.hidden) { pollShadow(); if (cur()?.kind === 'video' && !watching && !listenOnly && curUrl) setWatching(true); renderNow(); }
 });
 let ending = false;
 function clipDone(el) {
@@ -474,7 +478,8 @@ $('shuf').onclick = () => setShuffle(!shuffle);
 const repWords = { off: 'Repeat off', all: 'Repeating the list', one: 'Looping this song over and over' };
 $('rep').onclick = () => { setRepeat(repeat === 'off' ? 'all' : repeat === 'all' ? 'one' : 'off'); say('playerNote', repWords[repeat]); };
 $('loop').onclick = () => { setRepeat(repeat === 'one' ? 'off' : 'one'); say('playerNote', repWords[repeat]); };
-$('watch').onclick = () => setWatching(!watching);
+$('watch').onclick = () => { listenOnly = watching; kvPut('prefs', { shuffle, repeat, listenOnly }); setWatching(!watching); };
+vid.addEventListener('click', togglePlay);
 $('plMore').onclick = () => { if (curId) openTrack(curId); };
 $('addToPl').onclick = () => { if (curId) openTrack(curId, true); };
 $('sleep').onclick = () => { $('sleepSheet').hidden = false; };
@@ -560,7 +565,7 @@ $('view').addEventListener('click', async (e) => {
     lib.deleted.push(openPl); lib.playlists = lib.playlists.filter((x) => x.id !== openPl); openPl = null; await saveLib(); render(); return;
   }
   const row = e.target.closest('.row[data-id]');
-  if (row) { const ids = visibleIds(); playList(ids, ids.indexOf(row.dataset.id), openPl ? lib.playlists.find((x) => x.id === openPl)?.name : tabName()); }
+  if (row) { if (byId(row.dataset.id)?.kind === 'video') { $('player').hidden = false; } const ids = visibleIds(); playList(ids, ids.indexOf(row.dataset.id), openPl ? lib.playlists.find((x) => x.id === openPl)?.name : tabName()); }
 });
 $('view').addEventListener('submit', async (e) => {
   if (e.target.id !== 'newPl') return; e.preventDefault();
@@ -1052,7 +1057,7 @@ $('miniPP').innerHTML = IC.play; $('miniNext').innerHTML = IC.next; $('pp').inne
   try {
     lib = { ...lib, ...((await kvGet('lib')) || {}) };
     onPhone = new Set(await fileKeys());
-    const prefs = (await kvGet('prefs')) || {}; shuffle = !!prefs.shuffle; repeat = prefs.repeat || 'off';
+    const prefs = (await kvGet('prefs')) || {}; shuffle = !!prefs.shuffle; repeat = prefs.repeat || 'off'; listenOnly = !!prefs.listenOnly;
     await Promise.all(lib.tracks.map(async (t) => { const a = await kvGet(`art:${t.id}`); if (a) arts.set(t.id, a); }));
     await Promise.all(lib.playlists.map(async (p) => { const a = await kvGet(`plart:${p.id}`); if (a) plArts.set(p.id, a); }));
   } catch (err) { say('addNote', `Phone storage problem: ${err.message || err}`, 0); }

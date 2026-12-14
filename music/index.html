@@ -122,7 +122,8 @@
     box-shadow: 0 0 40px var(--red-glow); }
   .bigart img { width: 100%; height: 100%; object-fit: cover; }
   .playing .bigart { animation: breathe 3s ease-in-out infinite; } @keyframes breathe { 50% { box-shadow: 0 0 60px rgba(var(--cyan-rgb), .45); } }
-  #vid { width: 100%; max-height: 52vh; border-radius: 14px; background: #000; }
+  /* video keeps its own shape (portrait phone clips stay tall, landscape stays wide) */
+  #vid { display: block; width: auto; height: auto; max-width: 100%; max-height: calc(100vh - 330px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); border-radius: 14px; background: #000; box-shadow: 0 0 30px var(--red-glow); }
   .ttl { font: 700 1.35rem var(--body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .art2 { color: var(--muted); font: .85rem var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* Scrubber: tap anywhere or drag from anywhere on it (iPhone's own slider only moves if you grab the dot) */
@@ -261,7 +262,7 @@
   <div class="lbl">Shadow</div>
   <div class="small">Say "play my gym playlist", "skip", "pause the music" or "what's playing" to Shadow. Commands run while this app is open or playing.</div>
   <div class="small" id="shadowLine" style="margin-top:4px"></div>
-  <div class="small" style="margin-top:14px;opacity:.6">Saints//Music v8</div>
+  <div class="small" style="margin-top:14px;opacity:.6">Saints//Music v9</div>
 </div></div>
 
 <!-- colors -->
@@ -278,6 +279,6 @@
 </div></div>
 
 <input type="file" id="plCoverPick" accept="image/*" hidden>
-<script src="app.js?v=8"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>
