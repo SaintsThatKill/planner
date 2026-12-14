@@ -88,6 +88,9 @@
   .frow input { flex: 1; }
   .btns { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
   .back { margin-bottom: 8px; }
+  .art.big { width: 84px; height: 84px; border-radius: 12px; font-size: 2rem; flex: 0 0 auto; }
+  .coverrow, .plhead { display: flex; gap: 12px; align-items: center; margin-bottom: 6px; }
+  .bigart canvas.viz { width: 100%; height: 100%; display: block; }
   .h2 { font: 700 1.15rem var(--body); letter-spacing: .08em; color: var(--red); text-transform: uppercase; margin: 2px 0 2px; }
 
   /* mini player */
@@ -131,8 +134,10 @@
   .scrub.drag .rail { height: 8px; }
   .times { display: flex; justify-content: space-between; font: .72rem var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
   .ctrls { display: flex; justify-content: space-between; align-items: center; margin: 10px 0 6px; }
-  .ctrls button { border: 0; background: none; font-size: 1.7rem; min-width: 54px; min-height: 54px; display: grid; place-items: center; color: var(--text); }
-  .ctrls .pp { width: 74px; height: 74px; border-radius: 50%; background: var(--red); color: var(--ink); font-size: 1.9rem; box-shadow: 0 0 24px var(--red-glow); }
+  .ctrls button { border: 0; background: none; font-size: 1.5rem; min-width: 44px; min-height: 52px; padding: 0; display: grid; place-items: center; color: var(--text); }
+  .ctrls .jump { font-size: 1.55rem; position: relative; }
+  .ctrls .jump small { position: absolute; inset: 0; display: grid; place-items: center; font: 700 .62rem var(--mono); padding-top: 2px; }
+  .ctrls .pp { width: 70px; height: 70px; border-radius: 50%; background: var(--red); color: var(--ink); font-size: 1.9rem; box-shadow: 0 0 24px var(--red-glow); }
   .ctrls .tog { font-size: 1.4rem; color: var(--muted); position: relative; }
   .ctrls .tog.on { color: var(--cyan); text-shadow: 0 0 10px rgba(var(--cyan-rgb), .6); }
   .ctrls .tog small { position: absolute; right: 6px; top: 6px; font: 700 .7rem var(--mono); }
@@ -189,7 +194,9 @@
     <div class="ctrls">
       <button class="tog" id="shuf" aria-label="Shuffle">🔀</button>
       <button id="prev" aria-label="Previous">⏮</button>
+      <button class="jump" id="back10" aria-label="Back 10 seconds">-10</button>
       <button class="pp" id="pp" aria-label="Play or pause">▶</button>
+      <button class="jump" id="fwd10" aria-label="Forward 10 seconds">+10</button>
       <button id="next" aria-label="Next">⏭</button>
       <button class="tog" id="rep" aria-label="Repeat">🔁<small></small></button>
     </div>
@@ -202,6 +209,8 @@
 <!-- song options -->
 <div class="sheet" id="trackSheet" hidden><div class="card" role="dialog" aria-label="Song options">
   <h2><span id="tsHead">Song</span><button id="tsClose">Done</button></h2>
+  <div class="coverrow"><div class="art big" id="tsCover">♪</div><div><div class="btns" style="margin:0"><button id="tsCoverBtn">🖼 Add cover</button><button class="ghost" id="tsCoverDel">Remove</button></div><div class="note" id="tsCoverNote" role="status"></div></div></div>
+  <input type="file" id="coverPick" accept="image/*" hidden>
   <div class="lbl">Name</div><input type="text" id="tsTitle" maxlength="120">
   <div class="lbl">Artist</div><input type="text" id="tsArtist" maxlength="80">
   <div class="btns"><button class="primary" id="tsSave">Save name</button><span class="small" style="align-self:center">Renames it everywhere (the file stays the same)</span></div>
@@ -252,7 +261,7 @@
   <div class="lbl">Shadow</div>
   <div class="small">Say "play my gym playlist", "skip", "pause the music" or "what's playing" to Shadow. Commands run while this app is open or playing.</div>
   <div class="small" id="shadowLine" style="margin-top:4px"></div>
-  <div class="small" style="margin-top:14px;opacity:.6">Saints//Music v6</div>
+  <div class="small" style="margin-top:14px;opacity:.6">Saints//Music v8</div>
 </div></div>
 
 <!-- colors -->
@@ -268,6 +277,7 @@
   <button class="linkish" id="resetColors">Back to the default colors</button>
 </div></div>
 
-<script src="app.js?v=6"></script>
+<input type="file" id="plCoverPick" accept="image/*" hidden>
+<script src="app.js?v=8"></script>
 </body>
 </html>

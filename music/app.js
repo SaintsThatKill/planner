@@ -45,7 +45,8 @@ const kvDel = (k) => tx('kv', 'readwrite', (s) => s.delete(k));
 // playlist: { id, name, ids: [trackId], editedAt }
 let lib = { tracks: [], playlists: [], deleted: [], recent: [] };
 let onPhone = new Set();
-const arts = new Map();   // track id → small JPEG data URL (kept on the phone only)
+const arts = new Map();   // track id → JPEG data URL (on the phone; custom covers also go to the backup)
+const plArts = new Map(); // playlist id → cover
 const byId = (id) => lib.tracks.find((t) => t.id === id);
 async function saveLib(sync = true) { await kvPut('lib', lib); if (sync) scheduleSync(); }
 
@@ -117,6 +118,7 @@ async function pullRemote() {
   const rows = await sdb('GET', 'items?collection=eq.music_library&select=id,data&order=created_at.asc&limit=1');
   if (rows?.length) { remoteId = rows[0].id; mergeRemote(rows[0].data || {}); await saveLib(false); render(); }
   await pushRemote();
+  syncCovers().catch(() => {});
 }
 async function pushRemote() {
   if (!signedIn() || !navigator.onLine) return;
@@ -172,11 +174,11 @@ function squareJpeg(src, w, h, size = 320) {
   const s = Math.min(w, h); c.getContext('2d').drawImage(src, (w - s) / 2, (h - s) / 2, s, s, 0, 0, size, size);
   return c.toDataURL('image/jpeg', 0.8);
 }
-async function shrinkImage(blob) {
+async function shrinkImage(blob, size = 320) {
   const url = URL.createObjectURL(blob);
   try {
     const img = new Image(); img.src = url; await img.decode();
-    return squareJpeg(img, img.naturalWidth, img.naturalHeight);
+    return squareJpeg(img, img.naturalWidth, img.naturalHeight, size);
   } finally { URL.revokeObjectURL(url); }
 }
 // Length (and a still frame for videos), with a timeout so one odd file never blocks the import
@@ -220,7 +222,7 @@ async function importFiles(files) {
       let title = cleanName(f.name), artist = '', album = '', art = null;
       if (kind === 'audio' && (/mpeg|mp3/.test(f.type) || /\.mp3$/i.test(f.name))) {
         const tag = await readId3(f).catch(() => null);
-        if (tag) { title = tag.title || title; artist = tag.artist || ''; album = tag.album || ''; if (tag.pic) art = await shrinkImage(tag.pic).catch(() => null); }
+        if (tag) { title = tag.title || title; artist = tag.artist || ''; album = tag.album || ''; if (tag.pic) art = await shrinkImage(tag.pic, 480).catch(() => null); }
       }
       const probe = await probeMedia(f, kind);
       art = art || probe.frame;
@@ -246,6 +248,8 @@ const IC = {
   next: svg('<path d="M4 5.6v12.8a.9.9 0 0 0 1.4.75L15 12.75a.9.9 0 0 0 0-1.5L5.4 4.85A.9.9 0 0 0 4 5.6z"/><rect x="17" y="4.5" width="3" height="15" rx="1"/>'),
   prev: svg('<path d="M20 5.6v12.8a.9.9 0 0 1-1.4.75L9 12.75a.9.9 0 0 1 0-1.5l9.6-6.4A.9.9 0 0 1 20 5.6z"/><rect x="4" y="4.5" width="3" height="15" rx="1"/>'),
   shuf: svg('<path d="M3 7h3.5c2 0 3.2.9 4.3 2.6l2.4 4.8c1.1 1.7 2.3 2.6 4.3 2.6H19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M3 17h3.5c1.4 0 2.4-.45 3.2-1.3M13.3 8.3c.8-.85 1.8-1.3 3.2-1.3H19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M18 4l3 3-3 3zM18 14l3 3-3 3z"/>'),
+  back: svg('<path d="M12 5a7 7 0 1 1-6.6 4.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M4 4.5v5h5z"/>'),
+  fwd: svg('<path d="M12 5a7 7 0 1 0 6.6 4.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M20 4.5v5h-5z"/>'),
   rep: svg('<path d="M4 11V9.5A3.5 3.5 0 0 1 7.5 6H18M20 13v1.5a3.5 3.5 0 0 1-3.5 3.5H6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M16 3l3.5 3L16 9zM8 15l-3.5 3L8 21z"/>'),
 };
 // ── Crop: each track can have its own start/end (the file itself is never changed) ──
@@ -336,7 +340,7 @@ function setWatching(on, quiet = false) {
   const from = act(), wasPlaying = !from.paused, pos = from.currentTime;
   watching = on;
   if (on) { au.pause(); vid.src = curUrl; vid.currentTime = pos; vid.hidden = false; $('bigArt').hidden = true; if (wasPlaying) vid.play().catch(() => {}); }
-  else { vid.pause(); au.currentTime = pos; vid.hidden = true; $('bigArt').hidden = false; if (wasPlaying && !quiet) au.play().catch(() => {}); vid.removeAttribute('src'); vid.load(); }
+  else { vid.pause(); au.currentTime = pos; vid.hidden = true; $('bigArt').hidden = false; setTimeout(vizStart, 50); if (wasPlaying && !quiet) au.play().catch(() => {}); vid.removeAttribute('src'); vid.load(); }
   renderNow();
 }
 // Leaving the app while watching: keep the sound going on <audio> (iPhone stops video in the background)
@@ -352,7 +356,7 @@ function clipDone(el) {
 }
 for (const el of [au, vid]) {
   el.addEventListener('ended', () => { if (el === act()) clipDone(el); });
-  el.addEventListener('play', () => { if (el === act()) { renderNow(); sendState(); } });
+  el.addEventListener('play', () => { if (el === act()) { renderNow(); sendState(); vizStart(); } });
   el.addEventListener('pause', () => { if (el === act()) { renderNow(); sendState(); } });
   el.addEventListener('timeupdate', () => { if (el === act()) tick(); });
   el.addEventListener('loadedmetadata', () => { const t = cur(); if (t && el === act() && Number.isFinite(el.duration) && Math.abs((t.duration || 0) - el.duration) > 1) { t.duration = el.duration; saveLib(false); } });
@@ -432,7 +436,7 @@ if (window.PointerEvent) {
   seekEl.addEventListener('touchmove', (e) => { if (seeking) { e.preventDefault(); seekPreview(e.touches[0].clientX); } }, { passive: false });
   seekEl.addEventListener('touchend', seekCommit); seekEl.addEventListener('touchcancel', seekCommit);
 }
-seekEl.addEventListener('keydown', (e) => { const step = e.key === 'ArrowRight' ? 5 : e.key === 'ArrowLeft' ? -5 : 0; if (step) { e.preventDefault(); seekTo(act().currentTime + step); } });
+seekEl.addEventListener('keydown', (e) => { const step = e.key === 'ArrowRight' ? 10 : e.key === 'ArrowLeft' ? -10 : 0; if (step) { e.preventDefault(); jump(step); } });
 setInterval(() => { if (sleepAt && Date.now() >= sleepAt) tick(); }, 15000);
 
 // ── Now-playing UI ──
@@ -444,7 +448,8 @@ function renderNow() {
   $('miniArt').innerHTML = artHtml(t.id, t.kind === 'video' ? '🎬' : '♪');
   $('miniT').textContent = t.title; $('miniA').textContent = t.artist || (t.kind === 'video' ? 'Video' : '');
   $('miniPP').innerHTML = playing ? IC.pause : IC.play; $('pp').innerHTML = playing ? IC.pause : IC.play;
-  $('bigArt').innerHTML = artHtml(t.id, t.kind === 'video' ? '🎬' : '♪');
+  if (vizFor !== t.id) vizSet(t);
+  vizStart();
   $('pT').textContent = t.title; $('pA').textContent = [t.artist, t.album].filter(Boolean).join(' · ') || (t.kind === 'video' ? 'Video' : 'Unknown artist');
   $('ctx').textContent = `${ctxName || 'Library'} · ${qi + 1}/${queue.length}`;
   $('player').querySelector('.card').classList.toggle('playing', playing);
@@ -459,8 +464,11 @@ function renderNow() {
 }
 $('miniPP').onclick = (e) => { e.stopPropagation(); togglePlay(); };
 $('miniNext').onclick = (e) => { e.stopPropagation(); next(); };
-$('mini').onclick = () => { $('player').hidden = false; renderNow(); };
+$('mini').onclick = () => { $('player').hidden = false; renderNow(); vizStart(); };
 $('closePlayer').onclick = () => { $('player').hidden = true; };
+// ±10 s, kept inside the song's crop
+function jump(sec) { const t = cur(); if (!t) return; const s = clipStart(t), e = clipEnd(t, fullLen()); seekTo(Math.max(s, Math.min(act().currentTime + sec, (e || Infinity) - 0.5))); }
+$('back10').onclick = () => jump(-10); $('fwd10').onclick = () => jump(10);
 $('pp').onclick = togglePlay; $('next').onclick = () => next(); $('prev').onclick = prev;
 $('shuf').onclick = () => setShuffle(!shuffle);
 const repWords = { off: 'Repeat off', all: 'Repeating the list', one: 'Looping this song over and over' };
@@ -520,7 +528,7 @@ function renderPlaylists(v) {
     const tracks = p.ids.map(byId).filter((t) => t && matchQ(t, $('q').value));
     const total = p.ids.map(byId).filter(Boolean).reduce((s, t) => s + (t.duration || 0), 0);
     v.innerHTML = `<button class="ghost back" data-back>‹ Playlists</button>
-      <div class="h2">${esc(p.name)}</div><div class="small">${p.ids.length} item${p.ids.length === 1 ? '' : 's'} · ${fmtT(total)}</div>
+      <div class="plhead"><div class="art big">${plArts.get(p.id) ? `<img src="${plArts.get(p.id)}" alt="">` : '♫'}</div><div><div class="h2">${esc(p.name)}</div><div class="btns" style="margin:4px 0"><button id="plCoverBtn">🖼 ${plArts.get(p.id) ? 'Change' : 'Add'} cover</button>${plArts.get(p.id) ? '<button class="ghost" id="plCoverDel">Remove</button>' : ''}</div><div class="note" id="plCoverNote" role="status"></div></div></div><div class="small">${p.ids.length} item${p.ids.length === 1 ? '' : 's'} · ${fmtT(total)}</div>
       <div class="playbar"><button class="primary" data-playall="0">▶ Play</button><button data-playall="1">🔀 Shuffle</button></div>
       <div class="list">${tracks.map((t) => rowHtml(t, `<span style="display:flex;gap:2px"><button class="more" data-up="${t.id}" aria-label="Move up">↑</button></span>`)).join('') || '<div class="empty">Empty. Tap ⋯ on any song → Add to playlist.</div>'}</div>
       <div class="frow" style="margin-top:14px"><input type="text" id="plRename" value="${esc(p.name)}" maxlength="40"><button id="plRenameBtn">Rename</button></div>
@@ -528,8 +536,8 @@ function renderPlaylists(v) {
     return;
   }
   v.innerHTML = `<form class="frow" id="newPl"><input type="text" id="newPlName" placeholder="New playlist name (e.g. Gym)" maxlength="40"><button class="primary">Create</button></form><div class="note" id="newPlNote" role="status"></div>
-    ${lib.playlists.length ? lib.playlists.map((pl) => { const first = pl.ids.find((id) => arts.get(id)); const dur = pl.ids.map(byId).filter(Boolean).reduce((s, t) => s + (t.duration || 0), 0);
-      return `<div class="pl" data-pl="${pl.id}"><div class="art">${first ? `<img src="${arts.get(first)}" alt="">` : '♫'}</div><div class="meta"><div class="t1">${esc(pl.name)}</div><div class="t2">${pl.ids.length} · ${fmtT(dur)}</div></div><button class="more" data-playpl="${pl.id}" aria-label="Play">▶</button></div>`; }).join('')
+    ${lib.playlists.length ? lib.playlists.map((pl) => { const first = pl.ids.find((id) => arts.get(id)), cov = plArts.get(pl.id) || (first && arts.get(first)); const dur = pl.ids.map(byId).filter(Boolean).reduce((s, t) => s + (t.duration || 0), 0);
+      return `<div class="pl" data-pl="${pl.id}"><div class="art">${cov ? `<img src="${cov}" alt="">` : '♫'}</div><div class="meta"><div class="t1">${esc(pl.name)}</div><div class="t2">${pl.ids.length} · ${fmtT(dur)}</div></div><button class="more" data-playpl="${pl.id}" aria-label="Play">▶</button></div>`; }).join('')
       : '<div class="empty">No playlists yet. Make one above, then tap ⋯ on songs to add them.</div>'}`;
 }
 $('tabs').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; tab = b.dataset.tab; openPl = null; try { localStorage.setItem('music-tab', tab); } catch { /* fine */ } render(); window.scrollTo({ top: 0 }); };
@@ -544,6 +552,8 @@ $('view').addEventListener('click', async (e) => {
   const ppl = e.target.closest('[data-playpl]');
   if (ppl) { const p = lib.playlists.find((x) => x.id === ppl.dataset.playpl); return playList(p.ids, 0, p.name); }
   const pl = e.target.closest('[data-pl]'); if (pl) { openPl = pl.dataset.pl; $('q').value = ''; render(); window.scrollTo({ top: 0 }); return; }
+  if (e.target.id === 'plCoverBtn') { $('plCoverPick').click(); return; }
+  if (e.target.id === 'plCoverDel') { const p = lib.playlists.find((x) => x.id === openPl); plArts.delete(p.id); kvDel(`plart:${p.id}`).catch(() => {}); if (p.coverPath) delCloud(p.coverPath); p.coverPath = null; p.editedAt = Date.now(); await saveLib(); render(); return; }
   if (e.target.id === 'plRenameBtn') { const p = lib.playlists.find((x) => x.id === openPl), n = $('plRename').value.trim(); if (!n) return; p.name = n; p.editedAt = Date.now(); await saveLib(); render(); say('plNote', 'Renamed.'); return; }
   if (e.target.id === 'plDelete') {
     if (e.target.dataset.sure !== '1') { e.target.dataset.sure = '1'; e.target.textContent = 'Tap again to delete'; say('plNote', 'Songs stay in your library.'); return; }
@@ -564,6 +574,7 @@ let tsId = null;
 function openTrack(id, focusPl = false) {
   const t = byId(id); if (!t) return; tsId = id;
   $('tsHead').textContent = t.kind === 'video' ? 'Video' : 'Song';
+  $('tsCover').innerHTML = artHtml(id, t.kind === 'video' ? '🎬' : '♪'); $('tsCoverDel').hidden = !arts.get(id); $('tsCoverBtn').textContent = arts.get(id) ? '🖼 Change cover' : '🖼 Add cover'; say('tsCoverNote', '', 1);
   $('tsTitle').value = t.title; $('tsArtist').value = t.artist || '';
   $('tsPl').innerHTML = lib.playlists.length ? lib.playlists.map((p) => `<option value="${p.id}">${esc(p.name)}${p.ids.includes(id) ? ' ✓' : ''}</option>`).join('') + '<option value="__new">＋ New playlist…</option>' : '<option value="__new">＋ New playlist…</option>';
   const here = onPhone.has(id);
@@ -675,6 +686,154 @@ $('cropTry').onclick = async () => {
   if (curId !== t.id) { const ids = visibleIds(); await playList(ids.includes(t.id) ? ids : [t.id], ids.includes(t.id) ? ids.indexOf(t.id) : 0, openPl ? lib.playlists.find((x) => x.id === openPl)?.name : tabName()); }
   seekTo(s); playNow(); say('cropNote', `Playing from ${fmtT(s)}.`);
 };
+
+// ── Covers you pick (songs + playlists). Kept on the phone, and copied to your backup when signed in so other devices get them ──
+const dataUrlBlob = async (u) => (await fetch(u)).blob();
+const blobDataUrl = (b) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(b); });
+async function uploadCover(path, art) { if (!signedIn() || !navigator.onLine) return null; try { return await putCloud(path, await dataUrlBlob(art)); } catch { return null; } }
+$('tsCoverBtn').onclick = () => $('coverPick').click();
+$('coverPick').addEventListener('change', async (e) => {
+  const f = e.target.files[0]; e.target.value = ''; const t = byId(tsId); if (!f || !t) return;
+  try {
+    say('tsCoverNote', 'Setting cover…', 0);
+    const art = await shrinkImage(f, 600); arts.set(t.id, art); await kvPut(`art:${t.id}`, art);
+    t.coverPath = (await uploadCover(`music/covers/${t.id}.jpg`, art)) || t.coverPath || null; t.editedAt = Date.now();
+    await saveLib(); render(); if (t.id === curId) { setSession(t); vizSet(t); renderNow(); }
+    openTrack(t.id); say('tsCoverNote', t.coverPath ? 'Cover set (and saved for your other devices).' : 'Cover set on this phone.');
+  } catch (err) { say('tsCoverNote', `Couldn't use that picture: ${err.message || err}`, 0); }
+});
+$('tsCoverDel').onclick = async () => {
+  const t = byId(tsId); arts.delete(t.id); await kvDel(`art:${t.id}`).catch(() => {}); if (t.coverPath) delCloud(t.coverPath); t.coverPath = null; t.editedAt = Date.now();
+  await saveLib(); render(); if (t.id === curId) { setSession(t); vizSet(t); renderNow(); } openTrack(t.id); say('tsCoverNote', 'Cover removed: the sound strip shows instead.');
+};
+$('plCoverPick').addEventListener('change', async (e) => {
+  const f = e.target.files[0]; e.target.value = ''; const p = lib.playlists.find((x) => x.id === openPl); if (!f || !p) return;
+  try {
+    const art = await shrinkImage(f, 600); plArts.set(p.id, art); await kvPut(`plart:${p.id}`, art);
+    p.coverPath = (await uploadCover(`music/covers/pl-${p.id}.jpg`, art)) || p.coverPath || null; p.editedAt = Date.now(); await saveLib(); render(); say('plCoverNote', 'Cover set.');
+  } catch (err) { say('plCoverNote', `Couldn't use that picture: ${err.message || err}`, 0); }
+});
+// Covers set on another device: fetch the ones this phone doesn't have yet
+let coverSyncing = false;
+async function syncCovers() {
+  if (coverSyncing || !signedIn() || !navigator.onLine) return; coverSyncing = true;
+  try {
+    for (const t of lib.tracks) if (t.coverPath && !arts.has(t.id)) { try { const u = await blobDataUrl(await getCloud(t.coverPath)); arts.set(t.id, u); await kvPut(`art:${t.id}`, u); } catch { /* try next time */ } }
+    for (const p of lib.playlists) if (p.coverPath && !plArts.has(p.id)) { try { const u = await blobDataUrl(await getCloud(p.coverPath)); plArts.set(p.id, u); await kvPut(`plart:${p.id}`, u); } catch { /* */ } }
+    render(); renderNow();
+  } finally { coverSyncing = false; }
+}
+
+// ── Now-playing visual: a glitching sound strip that follows the song ──
+// The song's loudness over time is read once from the file (no live audio routing, so lock-screen play is never affected),
+// stored on the phone, and drawn in sync with the playhead. With a cover: cover faded underneath, strip in the cover's colors.
+const vizC = document.createElement('canvas'); vizC.className = 'viz'; vizC.setAttribute('aria-hidden', 'true');
+const vctx = vizC.getContext('2d');
+$('bigArt').innerHTML = ''; $('bigArt').appendChild(vizC);
+const envs = new Map();
+let vizImg = null, vizPal = null, vizFor = null, vizRaf = 0, tpCache = null, avgE = 0.3, lastSpike = 0, envBusy = false;
+function themePal() {
+  if (tpCache) return tpCache;
+  const cs = getComputedStyle(document.documentElement);
+  return (tpCache = ['--red', '--cyan', '--yellow'].map((k) => hexToRgb(cs.getPropertyValue(k).trim() || '#ff3a46')));
+}
+function paletteOf(src) {
+  return new Promise((res) => {
+    const im = new Image();
+    im.onload = () => {
+      const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d'); x.drawImage(im, 0, 0, 32, 32);
+      const d = x.getImageData(0, 0, 32, 32).data, bins = Array.from({ length: 12 }, () => ({ w: 0, r: 0, g: 0, b: 0 }));
+      for (let i = 0; i < d.length; i += 4) {
+        const [h, s, l] = rgbToHsl([d[i], d[i + 1], d[i + 2]]); if (s < 28 || l < 15 || l > 88) continue;
+        const w = s * (1 - Math.abs(l - 55) / 70), bn = bins[Math.floor(h / 30) % 12]; bn.w += w; bn.r += d[i] * w; bn.g += d[i + 1] * w; bn.b += d[i + 2] * w;
+      }
+      const top = bins.filter((b) => b.w > 0).sort((p, q) => q.w - p.w).slice(0, 3)
+        .map((b) => { const [h, s, l] = rgbToHsl([b.r / b.w, b.g / b.w, b.b / b.w]); return hsl(h, Math.max(s, 70), Math.min(Math.max(l, 50), 66)); });
+      const tp = themePal(); while (top.length < 3) top.push(tp[top.length]);
+      res(top);
+    };
+    im.onerror = () => res(null); im.src = src;
+  });
+}
+async function buildEnv(t, blob) {
+  if (envBusy || envs.has(t.id) || !blob || blob.size > 90e6) return;
+  envBusy = true;
+  try {
+    const saved = await kvGet(`env:${t.id}`).catch(() => null); if (saved) { envs.set(t.id, saved); return; }
+    const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext; if (!OAC) return;
+    let oc = null; for (const sr of [8000, 22050, 44100]) { try { oc = new OAC(1, 1, sr); break; } catch { /* next */ } }
+    if (!oc) return;
+    const ab = await blob.arrayBuffer();
+    const buf = await new Promise((res, rej) => { const p = oc.decodeAudioData(ab, res, rej); if (p && p.then) p.then(res, rej); });
+    const fps = 25, win = Math.max(1, Math.floor(buf.sampleRate / fps)), n = Math.floor(buf.length / win), chs = [];
+    for (let c = 0; c < buf.numberOfChannels; c++) chs.push(buf.getChannelData(c));
+    const E = new Float32Array(n), Hf = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      let s = 0, hd = 0, prev = 0;
+      for (let j = i * win, end = j + win; j < end; j++) { let v = 0; for (const ch of chs) v += ch[j]; v /= chs.length; s += v * v; hd += Math.abs(v - prev); prev = v; }
+      E[i] = Math.sqrt(s / win); Hf[i] = hd / win;
+    }
+    const norm = (A) => { const srt = Float32Array.from(A).sort(), top = srt[Math.floor(srt.length * 0.98)] || 1; return Uint8Array.from(A, (v) => Math.min(255, Math.round((v / top) * 255))); };
+    const env = { fps, e: norm(E), h: norm(Hf) };
+    envs.set(t.id, env); kvPut(`env:${t.id}`, env).catch(() => {});
+  } catch { envs.set(t.id, null); } finally { envBusy = false; }
+}
+const envAt = (env, sec, k = 'e') => { const arr = env[k], i = sec * env.fps; if (i < 0 || i >= arr.length - 1) return 0; const f = Math.floor(i), r = i - f; return (arr[f] * (1 - r) + arr[f + 1] * r) / 255; };
+const hashN = (n) => { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); };
+const synth = (sec) => { const i = Math.floor(sec * 8), f = sec * 8 - i, a = hashN(i), b = hashN(i + 1); return 0.2 + 0.65 * (a + (b - a) * (f * f * (3 - 2 * f))); };
+function vizSet(t) {
+  vizFor = t.id; vizImg = null; vizPal = null; avgE = 0.3;
+  const art = arts.get(t.id);
+  if (art) { const im = new Image(); im.onload = () => { if (vizFor === t.id) vizImg = im; }; im.src = art; paletteOf(art).then((p) => { if (vizFor === t.id) vizPal = p; }); }
+  if (!envs.has(t.id)) kvGet(`env:${t.id}`).then((e) => { if (e) envs.set(t.id, e); else setTimeout(() => { if (curId === t.id && curBlob) buildEnv(t, curBlob); }, 1500); }).catch(() => {});
+}
+function vizStart() { if (!vizRaf && !$('player').hidden && !watching) vizRaf = requestAnimationFrame(vizFrame); }
+function vizFrame(ts) {
+  vizRaf = 0;
+  const t = cur(); if (!t || $('player').hidden || document.hidden || watching) return;
+  const dpr = Math.min(2, window.devicePixelRatio || 1), size = Math.max(200, Math.min(900, Math.round((vizC.clientWidth || 300) * dpr)));
+  if (vizC.width !== size) { vizC.width = size; vizC.height = size; }
+  const W = size, H = size, x = vctx, el = act(), playing = !el.paused, pos = el.currentTime || 0, env = envs.get(t.id);
+  const light = document.documentElement.dataset.mode === 'light', pal = (vizImg && vizPal) || themePal();
+  const s0 = clipStart(t), e0 = clipEnd(t, fullLen(el)) || Infinity;
+  const val = (s) => (s < s0 || s > e0 ? 0 : Math.max(0, Math.min(1, env ? envAt(env, s) : synth(s))));
+  const nowE = val(pos); avgE = avgE * 0.94 + nowE * 0.06;
+  if (playing && nowE > avgE * 1.3 + 0.07) lastSpike = ts;
+  const g = playing ? Math.max(0, 1 - (ts - lastSpike) / 280) : 0;       // glitch strength, kicks on hits
+  x.globalCompositeOperation = 'source-over'; x.globalAlpha = 1;
+  x.fillStyle = light ? '#f3eded' : '#050203'; x.fillRect(0, 0, W, H);
+  if (vizImg) {
+    x.globalAlpha = playing ? 0.34 : 0.55; x.drawImage(vizImg, 0, 0, W, H); x.globalAlpha = 1;
+    const gr = x.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, light ? 'rgba(255,255,255,.1)' : 'rgba(0,0,0,.15)'); gr.addColorStop(0.5, 'rgba(0,0,0,0)'); gr.addColorStop(1, light ? 'rgba(255,255,255,.25)' : 'rgba(0,0,0,.4)'); x.fillStyle = gr; x.fillRect(0, 0, W, H);
+  } else {
+    const [r, gg, b] = pal[0], gr = x.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, W * 0.72);
+    gr.addColorStop(0, `rgba(${r},${gg},${b},${light ? 0.16 : 0.24})`); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, W, H);
+  }
+  // the strip: each bar is a slice of the song around the playhead (centre line = now)
+  const N = 56, bw = W / N, mid = H / 2, amp = H * 0.38, step = 0.05;
+  x.globalCompositeOperation = light ? 'multiply' : 'lighter';
+  [[pal[0], -1, 0.75], [pal[1], 1, 0.7], [pal[2], 0, 0.9]].forEach(([c, dir, alpha], pi) => {
+    const off = dir * (1.5 * dpr + g * 14 * dpr);
+    x.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},${alpha})`;
+    for (let i = 0; i < N; i++) {
+      const s = pos + (i - N / 2) * step, v = playing || pos > s0 + 0.05 ? val(s) : 0.06, edge = 1 - (Math.abs(i - N / 2) / (N / 2)) * 0.4;
+      const hiF = env ? envAt(env, s, 'h') : v;
+      const h = Math.max(2 * dpr, amp * v * edge * (pi === 2 ? 0.8 : 1) + (pi === 1 ? amp * 0.18 * hiF : 0));
+      x.fillRect(i * bw + off + bw * 0.18, mid - h / 2, bw * 0.64, h);
+    }
+  });
+  x.globalCompositeOperation = 'source-over';
+  x.fillStyle = `rgba(${pal[2].join(',')},0.85)`; x.fillRect(W / 2 - dpr, mid - amp * 0.62, 2 * dpr, amp * 1.24);
+  // glitch: torn slices + a flash line on hits
+  if (g > 0.05) {
+    const n = 1 + Math.floor(g * 5);
+    for (let k = 0; k < n; k++) { const y = Math.random() * H, hS = (4 + Math.random() * 28) * dpr, dx = (Math.random() - 0.5) * 44 * g * dpr; x.drawImage(vizC, 0, y, W, hS, dx, y, W, hS); }
+    x.fillStyle = `rgba(${pal[1].join(',')},${0.18 * g})`; x.fillRect(0, Math.random() * H, W, 3 * dpr);
+  }
+  x.fillStyle = light ? 'rgba(0,0,0,0.04)' : 'rgba(0,0,0,0.22)';
+  for (let y = 0; y < H; y += 3 * dpr) x.fillRect(0, y, W, dpr);
+  if (playing) vizRaf = requestAnimationFrame(vizFrame);
+}
 
 $('backupAll').onclick = async () => {
   const todo = lib.tracks.filter((t) => !t.cloud && onPhone.has(t.id) && t.size <= CLOUD_MAX);
@@ -834,6 +993,7 @@ const getSettings = async () => { if (!settingsCache) settingsCache = (await sdb
 const saveSettings = (p) => { settingsCache = { ...(settingsCache || {}), ...p }; return sdb('POST', 'rpc/patch_settings', { p_patch: p }); };
 let theme = (() => { try { return JSON.parse(localStorage.getItem('planner-theme')) || DEFAULT_THEME; } catch { return DEFAULT_THEME; } })();
 function applyTheme(t, save = true) {
+  tpCache = null;
   theme = { mode: 'dark', ...DEFAULT_THEME, ...t }; theme = { mode: theme.mode, main: theme.main, accent: theme.accent, highlight: theme.highlight };
   const root = document.documentElement, vars = themeVars(theme), isDef = sameTheme(theme, DEFAULT_THEME);
   for (const [k, val] of Object.entries(vars)) { if (isDef) root.style.removeProperty(k); else root.style.setProperty(k, val); }
@@ -887,13 +1047,14 @@ applyTheme(theme, false);
 for (const id of ['trackSheet', 'sleepSheet', 'settings', 'colorsPanel']) $(id).addEventListener('click', (e) => { if (e.target.id === id) e.target.hidden = true; });
 
 // ── Start ──
-$('miniPP').innerHTML = IC.play; $('miniNext').innerHTML = IC.next; $('pp').innerHTML = IC.play; $('next').innerHTML = IC.next; $('prev').innerHTML = IC.prev; $('shuf').innerHTML = IC.shuf; $('rep').innerHTML = IC.rep;
+$('miniPP').innerHTML = IC.play; $('miniNext').innerHTML = IC.next; $('pp').innerHTML = IC.play; $('next').innerHTML = IC.next; $('prev').innerHTML = IC.prev; $('shuf').innerHTML = IC.shuf; $('back10').innerHTML = `${IC.back}<small>10</small>`; $('fwd10').innerHTML = `${IC.fwd}<small>10</small>`; $('rep').innerHTML = IC.rep;
 (async () => {
   try {
     lib = { ...lib, ...((await kvGet('lib')) || {}) };
     onPhone = new Set(await fileKeys());
     const prefs = (await kvGet('prefs')) || {}; shuffle = !!prefs.shuffle; repeat = prefs.repeat || 'off';
     await Promise.all(lib.tracks.map(async (t) => { const a = await kvGet(`art:${t.id}`); if (a) arts.set(t.id, a); }));
+    await Promise.all(lib.playlists.map(async (p) => { const a = await kvGet(`plart:${p.id}`); if (a) plArts.set(p.id, a); }));
   } catch (err) { say('addNote', `Phone storage problem: ${err.message || err}`, 0); }
   render();
   if (signedIn()) { pullRemote().catch(() => {}); loadTheme(); pollShadow(); }
