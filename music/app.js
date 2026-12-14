@@ -404,7 +404,7 @@ function seekTo(sec) {
 function setSession(t) {
   if (!('mediaSession' in navigator)) return;
   const art = t.kind === 'video' ? null : arts.get(t.id);
-  const icon = [{ src: new URL('icon-512.png?v=2', location.href).href, sizes: '512x512', type: 'image/png' }];
+  const icon = [{ src: new URL('icon-512.png?v=3', location.href).href, sizes: '512x512', type: 'image/png' }];
   let artwork = icon;
   if (art) {   // a picture blob URL works on the lock screen more reliably than a long data URL
     try { if (setSession.u) URL.revokeObjectURL(setSession.u); const bin = atob(art.split(',')[1]), buf = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
