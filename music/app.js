@@ -248,8 +248,8 @@ const IC = {
   next: svg('<path d="M4 5.6v12.8a.9.9 0 0 0 1.4.75L15 12.75a.9.9 0 0 0 0-1.5L5.4 4.85A.9.9 0 0 0 4 5.6z"/><rect x="17" y="4.5" width="3" height="15" rx="1"/>'),
   prev: svg('<path d="M20 5.6v12.8a.9.9 0 0 1-1.4.75L9 12.75a.9.9 0 0 1 0-1.5l9.6-6.4A.9.9 0 0 1 20 5.6z"/><rect x="4" y="4.5" width="3" height="15" rx="1"/>'),
   shuf: svg('<path d="M3 7h3.5c2 0 3.2.9 4.3 2.6l2.4 4.8c1.1 1.7 2.3 2.6 4.3 2.6H19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M3 17h3.5c1.4 0 2.4-.45 3.2-1.3M13.3 8.3c.8-.85 1.8-1.3 3.2-1.3H19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M18 4l3 3-3 3zM18 14l3 3-3 3z"/>'),
-  back: svg('<path d="M12 5a7 7 0 1 1-6.6 4.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M4 4.5v5h5z"/>'),
-  fwd: svg('<path d="M12 5a7 7 0 1 0 6.6 4.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M20 4.5v5h-5z"/>'),
+  back: svg('<path d="M12 3.2a8.8 8.8 0 1 1-8.3 5.9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M2.6 4.4l1 5.2 5-1.6z"/>'),
+  fwd: svg('<path d="M12 3.2a8.8 8.8 0 1 0 8.3 5.9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M21.4 4.4l-1 5.2-5-1.6z"/>'),
   rep: svg('<path d="M4 11V9.5A3.5 3.5 0 0 1 7.5 6H18M20 13v1.5a3.5 3.5 0 0 1-3.5 3.5H6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M16 3l3.5 3L16 9zM8 15l-3.5 3L8 21z"/>'),
 };
 // ── Crop: each track can have its own start/end (the file itself is never changed) ──
@@ -490,7 +490,13 @@ function jump(sec) { const t = cur(); if (!t) return; const s = clipStart(t), e 
 // Speed (pitch stays natural)
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 function setSpeed(v) { speed = v; for (const el of [au, vid]) { el.defaultPlaybackRate = v; el.playbackRate = v; try { el.preservesPitch = true; el.webkitPreservesPitch = true; } catch { /* */ } } savePrefs(); renderNow(); tick(true); }
-$('speed').onclick = () => { setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length] || 1); say('playerNote', speed === 1 ? 'Normal speed.' : `Speed ${speed}×.`); };
+// Hold the speed button to snap back to 1×
+let speedHold = null, speedHeld = false;
+const holdStart = () => { speedHeld = false; clearTimeout(speedHold); speedHold = setTimeout(() => { speedHeld = true; setSpeed(1); say('playerNote', 'Back to normal speed.'); try { navigator.vibrate?.(15); } catch { /* */ } }, 550); };
+const holdEnd = () => clearTimeout(speedHold);
+$('speed').addEventListener('pointerdown', holdStart); $('speed').addEventListener('pointerup', holdEnd); $('speed').addEventListener('pointerleave', holdEnd); $('speed').addEventListener('pointercancel', holdEnd);
+$('speed').addEventListener('contextmenu', (e) => e.preventDefault());
+$('speed').onclick = () => { if (speedHeld) { speedHeld = false; return; } setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length] || 1); say('playerNote', speed === 1 ? 'Normal speed.' : `Speed ${speed}× (hold to reset).`); };
 $('back10').onclick = () => jump(-10); $('fwd10').onclick = () => jump(10);
 $('pp').onclick = togglePlay; $('next').onclick = () => next(); $('prev').onclick = prev;
 $('shuf').onclick = () => setShuffle(!shuffle);
