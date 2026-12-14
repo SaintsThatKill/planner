@@ -789,7 +789,7 @@ async function buildEnv(t, blob) {
   if (envBusy || envs.has(t.id) || !blob || blob.size > 90e6) return;
   envBusy = true;
   try {
-    const saved = await kvGet(`env:${t.id}`).catch(() => null); if (saved) { envs.set(t.id, saved); return; }
+    const saved = await kvGet(`env:${t.id}`).catch(() => null); if (saved?.v === 2) { envs.set(t.id, saved); return; }
     const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext; if (!OAC) return;
     let oc = null; for (const sr of [8000, 22050, 44100]) { try { oc = new OAC(1, 1, sr); break; } catch { /* next */ } }
     if (!oc) return;
@@ -804,18 +804,54 @@ async function buildEnv(t, blob) {
       E[i] = Math.sqrt(s / win); Hf[i] = hd / win;
     }
     const norm = (A) => { const srt = Float32Array.from(A).sort(), top = srt[Math.floor(srt.length * 0.98)] || 1; return Uint8Array.from(A, (v) => Math.min(255, Math.round((v / top) * 255))); };
-    const env = { fps, e: norm(E), h: norm(Hf) };
+    // 7 pitch bands (bass → highs) so each bar of the meter moves on its own
+    const sr = buf.sampleRate, mono = new Float32Array(n * win);
+    for (let j = 0; j < mono.length; j++) { let v = 0; for (const ch of chs) v += ch[j]; mono[j] = v / chs.length; }
+    const B = new Float32Array(n * NB);
+    for (let k = 0; k < NB; k++) {
+      const f0 = Math.min(BANDS[k], sr * 0.45), w0 = 2 * Math.PI * f0 / sr, al = Math.sin(w0) / (2 * 1.2), a0 = 1 + al;
+      const b0 = al / a0, b2 = -al / a0, a1 = -2 * Math.cos(w0) / a0, a2 = (1 - al) / a0;
+      let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+      for (let i = 0; i < n; i++) {
+        let s = 0;
+        for (let j = i * win, end = j + win; j < end; j++) { const x0 = mono[j], y0 = b0 * x0 + b2 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = x0; y2 = y1; y1 = y0; s += y0 * y0; }
+        B[i * NB + k] = Math.sqrt(s / win);
+      }
+      await new Promise((r) => setTimeout(r, 0));   // let the page breathe between bands
+    }
+    const bands = new Uint8Array(n * NB);
+    for (let k = 0; k < NB; k++) { const col = new Float32Array(n); for (let i = 0; i < n; i++) col[i] = B[i * NB + k]; const nk = norm(col); for (let i = 0; i < n; i++) bands[i * NB + k] = nk[i]; }
+    const env = { v: 2, fps, e: norm(E), h: norm(Hf), b: bands };
     envs.set(t.id, env); kvPut(`env:${t.id}`, env).catch(() => {});
   } catch { envs.set(t.id, null); } finally { envBusy = false; }
 }
 const envAt = (env, sec, k = 'e') => { const arr = env[k], i = sec * env.fps; if (i < 0 || i >= arr.length - 1) return 0; const f = Math.floor(i), r = i - f; return (arr[f] * (1 - r) + arr[f + 1] * r) / 255; };
 const hashN = (n) => { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); };
 const synth = (sec) => { const i = Math.floor(sec * 8), f = sec * 8 - i, a = hashN(i), b = hashN(i + 1); return 0.2 + 0.65 * (a + (b - a) * (f * f * (3 - 2 * f))); };
+// Live meter: every bar follows the sound right now (flat when quiet or paused), quick up, slower fall
+const NB = 7, BANDS = [60, 120, 250, 500, 1000, 1800, 3000];
+const meters = new Map();
+const bandAt = (env, k, sec) => { const i = Math.floor(sec * env.fps); if (i < 0 || (i + 1) * NB > env.b.length) return 0; return env.b[i * NB + k] / 255; };
+function meterLevels(key, N, env, pos, playing, active) {
+  let st = meters.get(key); if (!st || st.length !== N) { st = new Float32Array(N); meters.set(key, st); }
+  const tick8 = Math.floor(pos * 9);
+  for (let i = 0; i < N; i++) {
+    let target = 0;
+    if (playing && active) {
+      const d = Math.abs(i - (N - 1) / 2) / ((N - 1) / 2), wob = 0.78 + 0.44 * hashN(i * 13.7 + tick8);
+      if (env?.b) { const bf = d * (NB - 1), lo = Math.floor(bf), hi = Math.min(NB - 1, lo + 1), r = bf - lo; target = (bandAt(env, lo, pos) * (1 - r) + bandAt(env, hi, pos) * r) * wob; }
+      else if (env) target = envAt(env, pos) * (1 - d * 0.35) * wob;
+      else target = synth(pos + i * 0.013) * (1 - d * 0.35);
+    }
+    st[i] = target > st[i] ? st[i] + (target - st[i]) * 0.55 : st[i] + (target - st[i]) * 0.14;
+  }
+  return st;
+}
 function vizSet(t) {
   vizFor = t.id; vizImg = null; vizPal = null; avgE = 0.3;
   const art = arts.get(t.id);
   if (art) { const im = new Image(); im.onload = () => { if (vizFor === t.id) vizImg = im; }; im.src = art; paletteOf(art).then((p) => { if (vizFor === t.id) vizPal = p; }); }
-  if (!envs.has(t.id)) kvGet(`env:${t.id}`).then((e) => { if (e) envs.set(t.id, e); else setTimeout(() => { if (curId === t.id && curBlob) buildEnv(t, curBlob); }, 1500); }).catch(() => {});
+  if (!envs.has(t.id)) kvGet(`env:${t.id}`).then((e) => { if (e?.v === 2) envs.set(t.id, e); else setTimeout(() => { if (curId === t.id && curBlob) buildEnv(t, curBlob); }, 1500); }).catch(() => {});
 }
 function vizStart() { if (!vizRaf && !$('player').hidden && !watching) vizRaf = requestAnimationFrame(vizFrame); }
 function vizFrame(ts) {
@@ -839,21 +875,16 @@ function vizFrame(ts) {
     const [r, gg, b] = pal[0], gr = x.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, W * 0.72);
     gr.addColorStop(0, `rgba(${r},${gg},${b},${light ? 0.16 : 0.24})`); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, W, H);
   }
-  // the strip: each bar is a slice of the song around the playhead (centre line = now)
-  const N = 56, bw = W / N, mid = H / 2, amp = H * 0.38, step = 0.05;
+  // the strip: a live meter, flat until the sound comes in, then every bar jumps with it
+  const N = 40, bw = W / N, mid = H / 2, amp = H * 0.5;
+  const lv = meterLevels('song', N, env, pos, playing, pos >= s0 && pos <= e0);
   x.globalCompositeOperation = light ? 'multiply' : 'lighter';
   [[pal[0], -1, 0.75], [pal[1], 1, 0.7], [pal[2], 0, 0.9]].forEach(([c, dir, alpha], pi) => {
     const off = dir * (1.5 * dpr + g * 14 * dpr);
     x.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},${alpha})`;
-    for (let i = 0; i < N; i++) {
-      const s = pos + (i - N / 2) * step, v = playing || pos > s0 + 0.05 ? val(s) : 0.06, edge = 1 - (Math.abs(i - N / 2) / (N / 2)) * 0.4;
-      const hiF = env ? envAt(env, s, 'h') : v;
-      const h = Math.max(2 * dpr, amp * v * edge * (pi === 2 ? 0.8 : 1) + (pi === 1 ? amp * 0.18 * hiF : 0));
-      x.fillRect(i * bw + off + bw * 0.18, mid - h / 2, bw * 0.64, h);
-    }
+    for (let i = 0; i < N; i++) { const h = Math.max(2 * dpr, amp * Math.min(1, lv[i]) * (pi === 2 ? 0.82 : 1)); x.fillRect(i * bw + off + bw * 0.16, mid - h / 2, bw * 0.68, h); }
   });
   x.globalCompositeOperation = 'source-over';
-  x.fillStyle = `rgba(${pal[2].join(',')},0.85)`; x.fillRect(W / 2 - dpr, mid - amp * 0.62, 2 * dpr, amp * 1.24);
   // glitch: torn slices + a flash line on hits
   if (g > 0.05) {
     const n = 1 + Math.floor(g * 5);
@@ -862,7 +893,7 @@ function vizFrame(ts) {
   }
   x.fillStyle = light ? 'rgba(0,0,0,0.04)' : 'rgba(0,0,0,0.22)';
   for (let y = 0; y < H; y += 3 * dpr) x.fillRect(0, y, W, dpr);
-  if (playing) vizRaf = requestAnimationFrame(vizFrame);
+  if (playing || meters.get('song')?.some((v) => v > 0.01)) vizRaf = requestAnimationFrame(vizFrame);
 }
 
 // ── Glitch FX for videos (optional, ⚡ button): a sound strip under the video + the video tears/splits on hits ──
@@ -918,17 +949,17 @@ function fxFrame(ts) {
   const SW = Math.max(1, Math.round(fxS.clientWidth * dpr)), SH = Math.max(1, Math.round(64 * dpr));
   if (fxS.width !== SW || fxS.height !== SH) { fxS.width = SW; fxS.height = SH; }
   fxs.globalCompositeOperation = 'source-over'; fxs.clearRect(0, 0, SW, SH);   // no background box: just the bars
-  const N = 72, bw = SW / N, mid = SH / 2, amp = SH * 0.86, step = 0.05;
+  const N = 56, bw = SW / N, mid = SH / 2, amp = SH * 0.8;
+  const lv = meterLevels('video', N, env, pos, playing, true);
   fxs.globalCompositeOperation = light ? 'source-over' : 'lighter';
   [[pal[0], -1, 0.75], [pal[1], 1, 0.7], [pal[2], 0, 0.9]].forEach(([c, dir, alpha], pi) => {
     const off = dir * (1 * dpr + g * 9 * dpr); fxs.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},${alpha})`;
-    for (let i = 0; i < N; i++) { const s = pos + (i - N / 2) * step, v = playing || pos > 0.05 ? val(s) : 0.06; const hh = Math.max(2 * dpr, amp * v * (pi === 2 ? 0.8 : 1) + (pi === 1 && env ? amp * 0.15 * envAt(env, s, 'h') : 0)); fxs.fillRect(i * bw + off + bw * 0.18, mid - hh / 2, bw * 0.64, hh); }
+    for (let i = 0; i < N; i++) { const hh = Math.max(2 * dpr, amp * Math.min(1, lv[i]) * (pi === 2 ? 0.82 : 1)); fxs.fillRect(i * bw + off + bw * 0.16, mid - hh / 2, bw * 0.68, hh); }
   });
   fxs.globalCompositeOperation = 'source-over';
-  fxs.fillStyle = `rgba(${pal[2].join(',')},0.9)`; fxs.fillRect(SW / 2 - dpr, 3 * dpr, 2 * dpr, SH - 6 * dpr);
   if (g > 0.05) { fxs.fillStyle = `rgba(${pal[1].join(',')},${0.4 * g})`; fxs.fillRect(0, Math.random() * SH, SW, 2 * dpr); }
   if (g > 0.05) for (let k = 0; k < 2; k++) { const y = Math.random() * SH, hS = (3 + Math.random() * 10) * dpr; fxs.drawImage(fxS, 0, y, SW, hS, (Math.random() - 0.5) * 30 * g * dpr, y, SW, hS); }
-  if (playing) fxRaf = requestAnimationFrame(fxFrame);
+  if (playing || meters.get('video')?.some((v) => v > 0.01)) fxRaf = requestAnimationFrame(fxFrame);
 }
 $('fxBtn').onclick = () => { videoFx = !videoFx; savePrefs(); fxShow(); renderNow(); say('playerNote', videoFx ? `Glitch FX on${envs.get(curId) || (cur()?.size || 0) <= 90e6 ? '' : ' (this video is too big to read its sound, so the strip is just for show)'}.` : 'Glitch FX off.'); };
 
