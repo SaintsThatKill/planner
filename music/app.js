@@ -265,6 +265,7 @@ const au = $('au'), vid = $('vid');
 let curBlob = null;
 let queue = [], qi = -1, curUrl = null, curId = null, ctxName = '', watching = false, unlocked = false;
 let listenOnly = false, videoFx = false, speed = 1;
+let hideNames = (() => { try { return localStorage.getItem('music-hide-names') === '1'; } catch { return false; } })();
 const savePrefs = () => kvPut('prefs', { shuffle, repeat, listenOnly, videoFx, speed }).catch(() => {});
 let shuffle = false, repeat = 'off', sleepAt = 0, sleepEnd = false;
 // Sound always comes from <audio> (keeps playing when the app is closed or the phone is locked); a video is a muted picture kept in step with it
@@ -403,7 +404,7 @@ function seekTo(sec) {
 // ── Lock screen / Control Center ──
 function setSession(t) {
   if (!('mediaSession' in navigator)) return;
-  const art = t.kind === 'video' ? null : arts.get(t.id);
+  const art = t.kind === 'video' || hideNames ? null : arts.get(t.id);
   const icon = [{ src: new URL('icon-512.png?v=4', location.href).href, sizes: '512x512', type: 'image/png' }];
   let artwork = icon;
   if (art) {   // a picture blob URL works on the lock screen more reliably than a long data URL
@@ -411,7 +412,9 @@ function setSession(t) {
       setSession.u = URL.createObjectURL(new Blob([buf], { type: 'image/jpeg' })); const px = art.length > 60000 ? '600x600' : '320x320';
       artwork = [{ src: setSession.u, sizes: px, type: 'image/jpeg' }, ...icon]; } catch { /* use the icon */ }
   }
-  try { navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.artist || 'Saints//Music', album: ctxName || t.album || '', artwork }); } catch { /* old browser */ }
+  // names hidden: the lock screen shows no title, artist or cover either
+  const md = hideNames ? { title: 'Playing', artist: 'Saints//Music', album: '', artwork } : { title: t.title, artist: t.artist || 'Saints//Music', album: ctxName || t.album || '', artwork };
+  try { navigator.mediaSession.metadata = new MediaMetadata(md); } catch { /* old browser */ }
 }
 if ('mediaSession' in navigator) {
   const h = (a, f) => { try { navigator.mediaSession.setActionHandler(a, f); } catch { /* unsupported */ } };
@@ -1173,6 +1176,22 @@ applyTheme(theme, false);
 
 // Tap outside a sheet to close it
 for (const id of ['trackSheet', 'sleepSheet', 'settings', 'colorsPanel']) $(id).addEventListener('click', (e) => { if (e.target.id === id) e.target.hidden = true; });
+
+// ── Hide song names (eye on the main screen and next to the title in the player) ──
+const EYE = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="3.2"/></svg>';
+const EYE_OFF = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5c2 0 3.7.6 5.1 1.5M22 12s-3.6 6.5-10 6.5c-2 0-3.7-.6-5.1-1.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M4 20L20 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
+function drawEyes() {
+  document.documentElement.classList.toggle('hidenames', hideNames);
+  for (const id of ['hideNames', 'hideNames2']) { const b = $(id); b.innerHTML = hideNames ? EYE_OFF : EYE; b.classList.toggle('on', hideNames); b.setAttribute('aria-label', hideNames ? 'Show song names' : 'Hide song names'); b.title = b.getAttribute('aria-label'); }
+}
+function setHideNames(on) {
+  hideNames = on; try { localStorage.setItem('music-hide-names', on ? '1' : '0'); } catch { /* */ }
+  drawEyes(); if (cur()) setSession(cur());
+  say(tab && !$('player').hidden ? 'playerNote' : 'addNote', on ? 'Song names hidden (lock screen too). Tap the eye to show them.' : 'Song names showing.');
+}
+$('hideNames').onclick = () => setHideNames(!hideNames);
+$('hideNames2').onclick = (e) => { e.stopPropagation(); setHideNames(!hideNames); };
+drawEyes();
 
 // ── Start ──
 $('miniPP').innerHTML = IC.play; $('miniNext').innerHTML = IC.next; $('pp').innerHTML = IC.play; $('next').innerHTML = IC.next; $('prev').innerHTML = IC.prev; $('shuf').innerHTML = IC.shuf; $('back10').innerHTML = `${IC.back}<small>10</small>`; $('fwd10').innerHTML = `${IC.fwd}<small>10</small>`; $('rep').innerHTML = IC.rep;

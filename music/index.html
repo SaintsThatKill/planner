@@ -14,6 +14,7 @@
 <meta name="apple-mobile-web-app-title" content="Music" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet" />
+<script>/* hidden names: apply before first paint so nothing flashes */try{if(localStorage.getItem('music-hide-names')=='1')document.documentElement.classList.add('hidenames');}catch(e){}</script>
 <script>/* apply saved colors before first paint */try{const v=JSON.parse(localStorage.getItem('music-theme-vars')||'null');if(v)for(const k in v)document.documentElement.style.setProperty(k,v[k]);}catch(e){}</script>
 <style>
   :root {
@@ -128,7 +129,13 @@
   .playing .bigart { animation: breathe 3s ease-in-out infinite; } @keyframes breathe { 50% { box-shadow: 0 0 60px rgba(var(--cyan-rgb), .45); } }
   /* video keeps its own shape (portrait phone clips stay tall, landscape stays wide) */
   #vid { display: block; width: auto; height: auto; max-width: 100%; max-height: calc(100vh - 390px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); border-radius: 14px; background: #000; box-shadow: 0 0 30px var(--red-glow); }
-  .ttl { font: 700 1.35rem var(--body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ttl { font: 700 1.35rem var(--body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
+  .ttlrow { display: flex; align-items: center; gap: 8px; }
+  /* Hide song names: blur every title/artist until the eye is tapped again */
+  .eye { min-width: 42px; min-height: 40px; padding: 0 8px; display: grid; place-items: center; font-size: 1.25rem; color: var(--muted); }
+  .eye.on { color: var(--cyan); border-color: rgba(var(--cyan-rgb), .5); }
+  .ttlrow .eye { border: 0; background: none; }
+  .hidenames .row .t1, .hidenames .row .t2, .hidenames #miniT, .hidenames #miniA, .hidenames #pT, .hidenames #pA, .hidenames .pl .t2 { filter: blur(7px); -webkit-user-select: none; user-select: none; transition: filter .2s; }
   .art2 { color: var(--muted); font: .85rem var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* Scrubber: tap anywhere or drag from anywhere on it (iPhone's own slider only moves if you grab the dot) */
   .scrub { height: 48px; margin: 4px 0 -6px; display: flex; align-items: center; touch-action: none; cursor: pointer; -webkit-user-select: none; user-select: none; }
@@ -168,7 +175,7 @@
 <div class="wrap">
   <div class="top">
     <h1 class="glitch" data-text="Saints//Music">Saints//Music</h1>
-    <div class="icons"><button id="openColors" aria-label="Colors" title="Colors" class="theme-open">◐ Colors</button><button id="openSettings" aria-label="Settings">⚙</button></div>
+    <div class="icons"><button id="hideNames" class="eye" aria-label="Hide song names" title="Hide song names"></button><button id="openColors" aria-label="Colors" title="Colors" class="theme-open">◐ Colors</button><button id="openSettings" aria-label="Settings">⚙</button></div>
   </div>
   <div class="sub" id="sub">OFFLINE PLAYER · <span id="countLine">—</span></div>
 
@@ -194,7 +201,7 @@
   <div class="card">
     <div class="pl-top"><button class="ghost" id="closePlayer" aria-label="Close">⌄</button><div class="ctx" id="ctx"></div><button class="ghost" id="plMore" aria-label="Song options">⋯</button></div>
     <div class="stagebox"><div class="bigart" id="bigArt">♪</div><div class="vidwrap"><video id="vid" playsinline webkit-playsinline muted hidden></video><canvas id="fxOver" aria-hidden="true" hidden></canvas></div><canvas id="fxStrip" aria-hidden="true" hidden></canvas></div>
-    <div class="ttl" id="pT">—</div><div class="art2" id="pA"></div>
+    <div class="ttlrow"><div class="ttl" id="pT">—</div><button id="hideNames2" class="eye" aria-label="Hide song names" title="Hide song names"></button></div><div class="art2" id="pA"></div>
     <div class="scrub" id="seek" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="rail"><i id="seekFill"></i><b id="seekKnob"></b></div></div>
     <div class="times"><span id="tNow">0:00</span><span id="tLeft">-0:00</span></div>
     <div class="ctrls">
@@ -267,7 +274,7 @@
   <div class="lbl">Shadow</div>
   <div class="small">Say "play my gym playlist", "skip", "pause the music" or "what's playing" to Shadow. Commands run while this app is open or playing.</div>
   <div class="small" id="shadowLine" style="margin-top:4px"></div>
-  <div class="small" style="margin-top:14px;opacity:.6">Saints//Music v14</div>
+  <div class="small" style="margin-top:14px;opacity:.6">Saints//Music v17</div>
 </div></div>
 
 <!-- colors -->
@@ -284,6 +291,6 @@
 </div></div>
 
 <input type="file" id="plCoverPick" accept="image/*" hidden>
-<script src="app.js?v=16"></script>
+<script src="app.js?v=17"></script>
 </body>
 </html>
