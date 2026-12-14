@@ -1,6 +1,6 @@
 // Offline support: keep the app's files cached so it opens without signal.
 // Data requests to Supabase always go to the network (the app keeps its own copy).
-const CACHE = 'planner-1797240944';
+const CACHE = 'planner-1797242868';
 // Works from any folder (e.g. /planner/ on GitHub Pages)
 const BASE = new URL(self.registration.scope).pathname;
 
@@ -10,7 +10,7 @@ self.addEventListener('install', (e) => {
 });
 
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))));
+  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith('planner-') && k !== CACHE).map((k) => caches.delete(k)))));
   self.clients.claim();
 });
 
