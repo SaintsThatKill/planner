@@ -264,9 +264,12 @@ function startAt(el, s) { if (!s) return; const go = () => { try { el.currentTim
 const au = $('au'), vid = $('vid');
 let curBlob = null;
 let queue = [], qi = -1, curUrl = null, curId = null, ctxName = '', watching = false, unlocked = false;
-let listenOnly = false, videoFx = false;
+let listenOnly = false, videoFx = false, speed = 1;
+const savePrefs = () => kvPut('prefs', { shuffle, repeat, listenOnly, videoFx, speed }).catch(() => {});
 let shuffle = false, repeat = 'off', sleepAt = 0, sleepEnd = false;
-const act = () => (watching ? vid : au);
+// Sound always comes from <audio> (keeps playing when the app is closed or the phone is locked); a video is a muted picture kept in step with it
+const act = () => au;
+vid.muted = true; vid.setAttribute('muted', '');
 const cur = () => byId(curId);
 async function blobFor(t, note) {
   let b = onPhone.has(t.id) ? await fileGet(t.id) : null;
@@ -303,8 +306,8 @@ async function playIndex(i, autoplay = true) {
   // Videos show as video (their own shape) unless he picked "Listen only"; songs get the sound strip
   const wantWatch = t.kind === 'video' && !listenOnly && !document.hidden;
   if (watching !== wantWatch) { vid.pause(); watching = wantWatch; vid.hidden = !watching; $('bigArt').hidden = watching; }
-  au.src = curUrl;
-  if (watching) { au.pause(); vid.src = curUrl; } else if (vid.getAttribute('src')) { vid.removeAttribute('src'); vid.load(); }
+  au.src = curUrl; au.playbackRate = speed;
+  if (watching) { vid.src = curUrl; vid.playbackRate = speed; } else if (vid.getAttribute('src')) { vid.removeAttribute('src'); vid.load(); }
   startAt(act(), clipStart(t));
   t.plays = (t.plays || 0) + 1; t.lastPlayed = Date.now();
   lib.recent = [t.id, ...(lib.recent || []).filter((x) => x !== t.id)].slice(0, 60);
@@ -335,22 +338,28 @@ function setShuffle(on) {
   shuffle = on;
   if (curId && baseOrder.length) queue = on ? [curId, ...shuffled(baseOrder.filter((x) => x !== curId))] : [...baseOrder];
   if (curId) qi = queue.indexOf(curId);
-  kvPut('prefs', { shuffle, repeat, listenOnly, videoFx }); renderNow();
+  savePrefs(); renderNow();
 }
-function setRepeat(r) { repeat = r; kvPut('prefs', { shuffle, repeat, listenOnly, videoFx }); renderNow(); }
-// Watch mode: the same file in a <video>; the lock screen keeps using <audio>, so switching back hands the position over
-function setWatching(on, quiet = false) {
+function setRepeat(r) { repeat = r; savePrefs(); renderNow(); }
+// Watch mode: show the picture (muted <video>) in step with the sound
+function setWatching(on) {
   const t = cur(); if (on && t?.kind !== 'video') return;
-  const from = act(), wasPlaying = !from.paused, pos = from.currentTime;
   watching = on;
-  if (on) { au.pause(); if (vid.src !== curUrl) vid.src = curUrl; startAt(vid, pos); vid.hidden = false; $('bigArt').hidden = true; if (wasPlaying) vid.play().catch(() => {}); }
-  else { vid.pause(); au.currentTime = pos; vid.hidden = true; $('bigArt').hidden = false; setTimeout(vizStart, 50); if (wasPlaying && !quiet) au.play().catch(() => {}); vid.removeAttribute('src'); vid.load(); }
+  if (on) { if (vid.src !== curUrl) vid.src = curUrl; vid.playbackRate = speed; startAt(vid, au.currentTime); vid.hidden = false; $('bigArt').hidden = true; if (!au.paused) vid.play().catch(() => {}); }
+  else { vid.pause(); vid.hidden = true; $('bigArt').hidden = false; vid.removeAttribute('src'); vid.load(); setTimeout(vizStart, 50); }
   renderNow();
 }
-// Leaving the app while watching: keep the sound going on <audio> (iPhone stops video in the background)
+function syncVid(force) {
+  if (!watching || !vid.getAttribute('src')) return;
+  if (force || Math.abs(vid.currentTime - au.currentTime) > 0.3) { try { vid.currentTime = au.currentTime; } catch { /* not ready */ } }
+  if (au.paused && !vid.paused) vid.pause(); else if (!au.paused && vid.paused && !document.hidden) vid.play().catch(() => {});
+}
+au.addEventListener('play', () => syncVid(true)); au.addEventListener('pause', () => syncVid()); au.addEventListener('seeked', () => syncVid(true));
+au.addEventListener('timeupdate', () => syncVid());
+au.addEventListener('ratechange', () => { vid.playbackRate = au.playbackRate; });
+// Back in the app: picture catches up with the sound
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && watching && !vid.paused) { const pos = vid.currentTime; watching = false; vid.pause(); au.currentTime = pos; au.play().catch(() => {}); vid.hidden = true; $('bigArt').hidden = false; }
-  if (!document.hidden) { pollShadow(); if (cur()?.kind === 'video' && !watching && !listenOnly && curUrl) setWatching(true); renderNow(); }
+  if (!document.hidden) { pollShadow(); if (cur()?.kind === 'video' && !watching && !listenOnly && curUrl) setWatching(true); else syncVid(true); renderNow(); }
 });
 let ending = false;
 function clipDone(el) {
@@ -358,7 +367,7 @@ function clipDone(el) {
   if (sleepEnd) { sleepEnd = false; el.pause(); say('playerNote', 'Sleep timer: stopped.'); renderNow(); sendState(); return; }
   if (repeat === 'one') { el.currentTime = clipStart(cur()); el.play().catch(() => {}); } else next(true);
 }
-for (const el of [au, vid]) {
+for (const el of [au]) {
   el.addEventListener('ended', () => { if (el === act()) clipDone(el); });
   el.addEventListener('play', () => { if (el === act()) { renderNow(); sendState(); vizStart(); fxStart(); } });
   el.addEventListener('pause', () => { if (el === act()) { renderNow(); sendState(); } });
@@ -394,11 +403,15 @@ function seekTo(sec) {
 // ── Lock screen / Control Center ──
 function setSession(t) {
   if (!('mediaSession' in navigator)) return;
-  const art = arts.get(t.id);
-  try {
-    navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.artist || 'Saints//Music', album: ctxName || t.album || '',
-      artwork: art ? [{ src: art, sizes: '320x320', type: 'image/jpeg' }] : [{ src: 'icon-512.png?v=2', sizes: '512x512', type: 'image/png' }] });
-  } catch { /* old browser */ }
+  const art = t.kind === 'video' ? null : arts.get(t.id);
+  const icon = [{ src: new URL('icon-512.png?v=2', location.href).href, sizes: '512x512', type: 'image/png' }];
+  let artwork = icon;
+  if (art) {   // a picture blob URL works on the lock screen more reliably than a long data URL
+    try { if (setSession.u) URL.revokeObjectURL(setSession.u); const bin = atob(art.split(',')[1]), buf = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+      setSession.u = URL.createObjectURL(new Blob([buf], { type: 'image/jpeg' })); const px = art.length > 60000 ? '600x600' : '320x320';
+      artwork = [{ src: setSession.u, sizes: px, type: 'image/jpeg' }, ...icon]; } catch { /* use the icon */ }
+  }
+  try { navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.artist || 'Saints//Music', album: ctxName || t.album || '', artwork }); } catch { /* old browser */ }
 }
 if ('mediaSession' in navigator) {
   const h = (a, f) => { try { navigator.mediaSession.setActionHandler(a, f); } catch { /* unsupported */ } };
@@ -462,6 +475,7 @@ function renderNow() {
   $('rep').classList.toggle('on', repeat !== 'off'); $('rep').innerHTML = IC.rep + (repeat === 'one' ? '<small>1</small>' : '');
   $('watch').hidden = t.kind !== 'video'; $('watch').textContent = watching ? '🎧 Listen only' : '🎬 Watch video'; $('watch').classList.toggle('on', watching);
   $('loop').classList.toggle('on', repeat === 'one'); $('loop').textContent = repeat === 'one' ? '🔂 Looping' : '🔂 Loop song';
+  $('speed').textContent = `⏩ ${speed}×`; $('speed').classList.toggle('on', speed !== 1);
   $('sleep').classList.toggle('on', !!(sleepAt || sleepEnd));
   $('sleep').textContent = sleepAt ? `☾ ${Math.max(1, Math.round((sleepAt - Date.now()) / 60000))} min` : sleepEnd ? '☾ End of song' : '☾ Sleep timer';
   if ('mediaSession' in navigator) navigator.mediaSession.playbackState = playing ? 'playing' : 'paused';
@@ -473,13 +487,17 @@ $('mini').onclick = () => { $('player').hidden = false; renderNow(); vizStart();
 $('closePlayer').onclick = () => { $('player').hidden = true; };
 // ±10 s, kept inside the song's crop
 function jump(sec) { const t = cur(); if (!t) return; const s = clipStart(t), e = clipEnd(t, fullLen()); seekTo(Math.max(s, Math.min(act().currentTime + sec, (e || Infinity) - 0.5))); }
+// Speed (pitch stays natural)
+const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+function setSpeed(v) { speed = v; for (const el of [au, vid]) { el.defaultPlaybackRate = v; el.playbackRate = v; try { el.preservesPitch = true; el.webkitPreservesPitch = true; } catch { /* */ } } savePrefs(); renderNow(); tick(true); }
+$('speed').onclick = () => { setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length] || 1); say('playerNote', speed === 1 ? 'Normal speed.' : `Speed ${speed}×.`); };
 $('back10').onclick = () => jump(-10); $('fwd10').onclick = () => jump(10);
 $('pp').onclick = togglePlay; $('next').onclick = () => next(); $('prev').onclick = prev;
 $('shuf').onclick = () => setShuffle(!shuffle);
 const repWords = { off: 'Repeat off', all: 'Repeating the list', one: 'Looping this song over and over' };
 $('rep').onclick = () => { setRepeat(repeat === 'off' ? 'all' : repeat === 'all' ? 'one' : 'off'); say('playerNote', repWords[repeat]); };
 $('loop').onclick = () => { setRepeat(repeat === 'one' ? 'off' : 'one'); say('playerNote', repWords[repeat]); };
-$('watch').onclick = () => { listenOnly = watching; kvPut('prefs', { shuffle, repeat, listenOnly, videoFx }); setWatching(!watching); };
+$('watch').onclick = () => { listenOnly = watching; savePrefs(); setWatching(!watching); };
 vid.addEventListener('click', togglePlay);
 $('plMore').onclick = () => { if (curId) openTrack(curId); };
 $('addToPl').onclick = () => { if (curId) openTrack(curId, true); };
@@ -849,12 +867,26 @@ function fxShow() {
   fxO.hidden = !on; fxS.hidden = !on; $('player').querySelector('.card').classList.toggle('fxon', on);
   if (on) fxStart(); else { fxo.clearRect(0, 0, fxO.width, fxO.height); }
 }
+// Strip colors follow what's on screen: sample the video every ~0.6 s and ease toward its colors
+let fxPal = null, fxTarget = null, fxLast = 0;
+const fxSample = document.createElement('canvas'); fxSample.width = fxSample.height = 32; const fxSc = fxSample.getContext('2d', { willReadFrequently: true });
+function paletteFromPixels(d) {
+  const bins = Array.from({ length: 12 }, () => ({ w: 0, r: 0, g: 0, b: 0 }));
+  for (let i = 0; i < d.length; i += 4) { const [h, s, l] = rgbToHsl([d[i], d[i + 1], d[i + 2]]); if (s < 25 || l < 12 || l > 90) continue; const w = s * (1 - Math.abs(l - 55) / 70), bn = bins[Math.floor(h / 30) % 12]; bn.w += w; bn.r += d[i] * w; bn.g += d[i + 1] * w; bn.b += d[i + 2] * w; }
+  const top = bins.filter((b) => b.w > 0).sort((p, q) => q.w - p.w).slice(0, 3).map((b) => { const [h, s, l] = rgbToHsl([b.r / b.w, b.g / b.w, b.b / b.w]); return hsl(h, Math.max(s, 70), Math.min(Math.max(l, 50), 66)); });
+  const tp = themePal(); while (top.length < 3) top.push(top[0] || tp[top.length]); return top;
+}
+function fxColors(ts) {
+  if (vid.videoWidth && ts - fxLast > 600) { fxLast = ts; try { fxSc.drawImage(vid, 0, 0, 32, 32); fxTarget = paletteFromPixels(fxSc.getImageData(0, 0, 32, 32).data); } catch { /* not ready */ } }
+  if (!fxTarget) return; if (!fxPal) fxPal = fxTarget.map((c) => [...c]);
+  fxPal = fxPal.map((c, i) => c.map((v, j) => Math.round(v + (fxTarget[i][j] - v) * 0.08)));
+}
 function fxStart() { if (!fxRaf && watching && videoFx && !$('player').hidden) fxRaf = requestAnimationFrame(fxFrame); }
 function fxFrame(ts) {
   fxRaf = 0;
   const t = cur(); if (!t || !watching || !videoFx || $('player').hidden || document.hidden) return;
-  const dpr = Math.min(2, window.devicePixelRatio || 1), env = envs.get(t.id), pos = vid.currentTime || 0, playing = !vid.paused;
-  const light = document.documentElement.dataset.mode === 'light', pal = vizPal || themePal();
+  const dpr = Math.min(2, window.devicePixelRatio || 1), env = envs.get(t.id), pos = au.currentTime || 0, playing = !au.paused;
+  const light = document.documentElement.dataset.mode === 'light'; fxColors(ts); const pal = fxPal || themePal();
   const val = (s) => Math.max(0, Math.min(1, env ? envAt(env, s) : synth(s)));
   const nowE = val(pos); fxAvg = fxAvg * 0.94 + nowE * 0.06;
   if (playing && nowE > fxAvg * 1.3 + 0.07) fxSpike = ts;
@@ -869,37 +901,30 @@ function fxFrame(ts) {
     fxo.save();
     const edge = new Path2D(); edge.rect(0, 0, W, H); edge.rect(ex, ey, W - 2 * ex, H - 2 * ey);
     fxo.clip(edge, 'evenodd');
-    const n = 3 + Math.floor(g * 7);
+    const n = 1 + Math.floor(g * 5);   // same tears as the songs' strip: rows of the picture slide sideways
     for (let k = 0; k < n; k++) {
-      try {
-        if (k % 3 === 2) {   // a column slips up/down (top and bottom edges)
-          const x0 = Math.random() * W, wS = (8 + Math.random() * 40) * dpr, dy = (Math.random() - 0.5) * 50 * g * dpr;
-          fxo.drawImage(vid, (x0 / W) * vw, 0, (wS / W) * vw, vh, x0, dy, wS, H);
-        } else {             // a row slides sideways (left and right edges)
-          const y = Math.random() * H, hS = (6 + Math.random() * 36) * dpr, dx = (Math.random() - 0.5) * 70 * g * dpr;
-          fxo.drawImage(vid, 0, (y / H) * vh, vw, (hS / H) * vh, dx, y, W, hS);
-        }
-      } catch { /* frame not ready */ }
+      const y = Math.random() * H, hS = (4 + Math.random() * 28) * dpr, dx = (Math.random() - 0.5) * 44 * g * dpr;
+      try { fxo.drawImage(vid, 0, (y / H) * vh, vw, (hS / H) * vh, dx, y, W, hS); } catch { /* frame not ready */ }
     }
     fxo.restore();
   }
   // the strip under the video
   const SW = Math.max(1, Math.round(fxS.clientWidth * dpr)), SH = Math.max(1, Math.round(64 * dpr));
   if (fxS.width !== SW || fxS.height !== SH) { fxS.width = SW; fxS.height = SH; }
-  fxs.globalCompositeOperation = 'source-over'; fxs.fillStyle = light ? '#f3eded' : '#050203'; fxs.fillRect(0, 0, SW, SH);
+  fxs.globalCompositeOperation = 'source-over'; fxs.clearRect(0, 0, SW, SH);   // no background box: just the bars
   const N = 72, bw = SW / N, mid = SH / 2, amp = SH * 0.86, step = 0.05;
-  fxs.globalCompositeOperation = light ? 'multiply' : 'lighter';
+  fxs.globalCompositeOperation = light ? 'source-over' : 'lighter';
   [[pal[0], -1, 0.75], [pal[1], 1, 0.7], [pal[2], 0, 0.9]].forEach(([c, dir, alpha], pi) => {
     const off = dir * (1 * dpr + g * 9 * dpr); fxs.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},${alpha})`;
     for (let i = 0; i < N; i++) { const s = pos + (i - N / 2) * step, v = playing || pos > 0.05 ? val(s) : 0.06; const hh = Math.max(2 * dpr, amp * v * (pi === 2 ? 0.8 : 1) + (pi === 1 && env ? amp * 0.15 * envAt(env, s, 'h') : 0)); fxs.fillRect(i * bw + off + bw * 0.18, mid - hh / 2, bw * 0.64, hh); }
   });
   fxs.globalCompositeOperation = 'source-over';
   fxs.fillStyle = `rgba(${pal[2].join(',')},0.9)`; fxs.fillRect(SW / 2 - dpr, 3 * dpr, 2 * dpr, SH - 6 * dpr);
+  if (g > 0.05) { fxs.fillStyle = `rgba(${pal[1].join(',')},${0.4 * g})`; fxs.fillRect(0, Math.random() * SH, SW, 2 * dpr); }
   if (g > 0.05) for (let k = 0; k < 2; k++) { const y = Math.random() * SH, hS = (3 + Math.random() * 10) * dpr; fxs.drawImage(fxS, 0, y, SW, hS, (Math.random() - 0.5) * 30 * g * dpr, y, SW, hS); }
-  fxs.fillStyle = 'rgba(0,0,0,0.2)'; for (let y = 0; y < SH; y += 3 * dpr) fxs.fillRect(0, y, SW, dpr);
   if (playing) fxRaf = requestAnimationFrame(fxFrame);
 }
-$('fxBtn').onclick = () => { videoFx = !videoFx; kvPut('prefs', { shuffle, repeat, listenOnly, videoFx }); fxShow(); renderNow(); say('playerNote', videoFx ? `Glitch FX on${envs.get(curId) || (cur()?.size || 0) <= 90e6 ? '' : ' (this video is too big to read its sound, so the strip is just for show)'}.` : 'Glitch FX off.'); };
+$('fxBtn').onclick = () => { videoFx = !videoFx; savePrefs(); fxShow(); renderNow(); say('playerNote', videoFx ? `Glitch FX on${envs.get(curId) || (cur()?.size || 0) <= 90e6 ? '' : ' (this video is too big to read its sound, so the strip is just for show)'}.` : 'Glitch FX off.'); };
 
 $('backupAll').onclick = async () => {
   const todo = lib.tracks.filter((t) => !t.cloud && onPhone.has(t.id) && t.size <= CLOUD_MAX);
@@ -1118,7 +1143,7 @@ $('miniPP').innerHTML = IC.play; $('miniNext').innerHTML = IC.next; $('pp').inne
   try {
     lib = { ...lib, ...((await kvGet('lib')) || {}) };
     onPhone = new Set(await fileKeys());
-    const prefs = (await kvGet('prefs')) || {}; shuffle = !!prefs.shuffle; repeat = prefs.repeat || 'off'; listenOnly = !!prefs.listenOnly; videoFx = !!prefs.videoFx;
+    const prefs = (await kvGet('prefs')) || {}; shuffle = !!prefs.shuffle; repeat = prefs.repeat || 'off'; listenOnly = !!prefs.listenOnly; videoFx = !!prefs.videoFx; speed = Number(prefs.speed) || 1; au.defaultPlaybackRate = vid.defaultPlaybackRate = speed;
     await Promise.all(lib.tracks.map(async (t) => { const a = await kvGet(`art:${t.id}`); if (a) arts.set(t.id, a); }));
     await Promise.all(lib.playlists.map(async (p) => { const a = await kvGet(`plart:${p.id}`); if (a) plArts.set(p.id, a); }));
   } catch (err) { say('addNote', `Phone storage problem: ${err.message || err}`, 0); }

@@ -192,7 +192,7 @@
 <div class="sheet" id="player" hidden>
   <div class="card">
     <div class="pl-top"><button class="ghost" id="closePlayer" aria-label="Close">⌄</button><div class="ctx" id="ctx"></div><button class="ghost" id="plMore" aria-label="Song options">⋯</button></div>
-    <div class="stagebox"><div class="bigart" id="bigArt">♪</div><div class="vidwrap"><video id="vid" playsinline webkit-playsinline hidden></video><canvas id="fxOver" aria-hidden="true" hidden></canvas></div><canvas id="fxStrip" aria-hidden="true" hidden></canvas></div>
+    <div class="stagebox"><div class="bigart" id="bigArt">♪</div><div class="vidwrap"><video id="vid" playsinline webkit-playsinline muted hidden></video><canvas id="fxOver" aria-hidden="true" hidden></canvas></div><canvas id="fxStrip" aria-hidden="true" hidden></canvas></div>
     <div class="ttl" id="pT">—</div><div class="art2" id="pA"></div>
     <div class="scrub" id="seek" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="rail"><i id="seekFill"></i><b id="seekKnob"></b></div></div>
     <div class="times"><span id="tNow">0:00</span><span id="tLeft">-0:00</span></div>
@@ -205,7 +205,7 @@
       <button id="next" aria-label="Next">⏭</button>
       <button class="tog" id="rep" aria-label="Repeat">🔁<small></small></button>
     </div>
-    <div class="extras"><button id="watch" hidden>🎬 Watch video</button><button id="fxBtn" hidden>⚡ Glitch FX</button><button id="loop">🔂 Loop song</button><button id="sleep">☾ Sleep timer</button><button id="addToPl">＋ Playlist</button></div>
+    <div class="extras"><button id="watch" hidden>🎬 Watch video</button><button id="fxBtn" hidden>⚡ Glitch FX</button><button id="loop">🔂 Loop song</button><button id="speed">⏩ 1×</button><button id="sleep">☾ Sleep timer</button><button id="addToPl">＋ Playlist</button></div>
     <div class="note" id="playerNote" role="status" style="text-align:center"></div>
   </div>
 </div>
@@ -266,7 +266,7 @@
   <div class="lbl">Shadow</div>
   <div class="small">Say "play my gym playlist", "skip", "pause the music" or "what's playing" to Shadow. Commands run while this app is open or playing.</div>
   <div class="small" id="shadowLine" style="margin-top:4px"></div>
-  <div class="small" style="margin-top:14px;opacity:.6">Saints//Music v11</div>
+  <div class="small" style="margin-top:14px;opacity:.6">Saints//Music v12</div>
 </div></div>
 
 <!-- colors -->
@@ -283,6 +283,6 @@
 </div></div>
 
 <input type="file" id="plCoverPick" accept="image/*" hidden>
-<script src="app.js?v=11"></script>
+<script src="app.js?v=12"></script>
 </body>
 </html>
