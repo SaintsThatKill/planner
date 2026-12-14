@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+<head>
+<script src="../error-report.js" data-app="Music"></script>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="theme-color" content="#030202" />
+<title>Saints//Music</title>
+<link rel="manifest" href="manifest.webmanifest" />
+<link rel="apple-touch-icon" href="icon-180.png?v=2" />
+<link rel="icon" type="image/png" href="icon-192.png?v=2" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="Music" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet" />
+<script>/* apply saved colors before first paint */try{const v=JSON.parse(localStorage.getItem('music-theme-vars')||'null');if(v)for(const k in v)document.documentElement.style.setProperty(k,v[k]);}catch(e){}</script>
+<style>
+  :root {
+    --bg: #030202; --bg-glow: #1c0f0d; --bg-mid: #090505; --border: #46302b; --red-dim: #7d5048; --red-2: #d98f80; --surface-2: #140c0b;
+    --text: #f6ecea; --muted: #a8908b; --ink: #1a0b09; --ink-muted: #5a3530; --red-hi: #ffe3da;
+    --red: #e8a598; --cyan: #ff3a46; --yellow: #8c1c3c; --red-glow: rgba(232, 165, 152, 0.35);
+    --red-rgb: 232, 165, 152; --cyan-rgb: 255, 58, 70; --yellow-rgb: 140, 28, 60; --panel-rgb: 8, 5, 10; --panel-hi-rgb: 18, 10, 22;
+    --shade-rgb: 0, 0, 0; --yellow-text: #d24a6c; --on-hi: #f6ecea;
+    --mono: 'Share Tech Mono', ui-monospace, monospace; --body: 'Rajdhani', system-ui, sans-serif;
+    --bar-h: 64px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  [hidden] { display: none !important; }
+  .ic { width: 1em; height: 1em; display: block; fill: currentColor; }
+  html, body { margin: 0; color: var(--text); font: 500 16px/1.4 var(--body); background-color: var(--bg); overflow-x: hidden; }
+  body { min-height: 100vh; padding: calc(env(safe-area-inset-top) + 12px) 12px calc(env(safe-area-inset-bottom) + var(--bar-h) + 28px);
+    background:
+      linear-gradient(rgba(var(--red-rgb), 0.04) 1px, transparent 1px) 0 0 / 32px 32px,
+      linear-gradient(90deg, rgba(var(--red-rgb), 0.04) 1px, transparent 1px) 0 0 / 32px 32px,
+      radial-gradient(ellipse 90% 70% at 50% 20%, var(--bg-glow) 0%, var(--bg-mid) 55%, var(--bg) 100%);
+    background-attachment: fixed; }
+  body::after { content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 1;
+    background: repeating-linear-gradient(0deg, rgba(var(--shade-rgb),0.10) 0 1px, transparent 1px 3px); }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; background: rgba(var(--panel-hi-rgb), .9); border: 1px solid var(--border); color: var(--text); padding: 8px 12px; border-radius: 10px; min-height: 40px; }
+  button:active { transform: scale(.97); }
+  button.primary { background: var(--yellow); border-color: var(--yellow); color: var(--on-hi); font-weight: 700; letter-spacing: .06em; }
+  button.ghost { background: none; }
+  button.danger { border-color: var(--cyan); color: var(--cyan); }
+  input[type=text], input[type=email], input[type=password], input[type=search], select { width: 100%; background: rgba(0,0,0,.35); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; min-height: 44px; }
+  .wrap { max-width: 720px; margin: 0 auto; position: relative; z-index: 2; }
+
+  /* header */
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  h1 { margin: 0; font: 700 1.3rem var(--body); letter-spacing: .14em; color: var(--red); text-transform: uppercase; filter: drop-shadow(0 0 8px var(--red-glow)); }
+  .glitch { position: relative; }
+  .glitch::before, .glitch::after { content: attr(data-text); position: absolute; inset: 0; pointer-events: none; opacity: 0; }
+  .glitch::before { color: var(--cyan); animation: gtx 3.4s infinite steps(1); clip-path: inset(0 0 55% 0); }
+  .glitch::after { color: var(--yellow-text); animation: gtx 2.9s infinite reverse steps(1); clip-path: inset(60% 0 0 0); }
+  @keyframes gtx { 0%, 90%, 100% { transform: none; opacity: 0; } 92% { transform: translate(-3px, 1px); opacity: .85; } 95% { transform: translate(3px, -1px); opacity: .85; } }
+  .icons { display: flex; gap: 6px; }
+  .icons button { min-width: 42px; padding: 6px 8px; }
+  .sub { font: .72rem var(--mono); color: var(--muted); letter-spacing: .1em; margin: 4px 0 12px; }
+
+  .add { display: block; text-align: center; padding: 14px; border: 1px dashed var(--red); border-radius: 14px; color: var(--red); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; background: rgba(var(--red-rgb), .06); cursor: pointer; }
+  .add input { display: none; }
+  .note { font: .78rem/1.4 var(--mono); color: var(--yellow-text); min-height: 1.2em; margin: 6px 2px 10px; }
+
+  .tabs { display: flex; gap: 6px; overflow-x: auto; margin: 4px 0 10px; scrollbar-width: none; }
+  .tabs button { flex: 0 0 auto; border-radius: 999px; padding: 6px 14px; min-height: 36px; font-weight: 600; letter-spacing: .06em; }
+  .tabs button.on { border-color: var(--red); color: var(--red); background: rgba(var(--red-rgb), .12); }
+  .search { margin-bottom: 8px; }
+
+  /* track list */
+  .list { display: flex; flex-direction: column; gap: 4px; }
+  .row { display: grid; grid-template-columns: 48px 1fr auto; align-items: center; gap: 10px; padding: 6px; border-radius: 12px; border: 1px solid transparent; background: rgba(var(--panel-rgb), .55); }
+  .row.cur { border-color: var(--red); background: rgba(var(--red-rgb), .08); }
+  .row.missing { opacity: .55; }
+  .art { width: 48px; height: 48px; border-radius: 8px; object-fit: cover; background: linear-gradient(135deg, var(--yellow), var(--surface-2)); display: grid; place-items: center; font-size: 1.2rem; overflow: hidden; }
+  .art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .meta { min-width: 0; }
+  .t1 { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .t2 { font: .74rem var(--mono); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .more { min-width: 40px; min-height: 40px; padding: 0; border: 0; background: none; font-size: 1.3rem; color: var(--muted); }
+  .empty { text-align: center; color: var(--muted); padding: 28px 12px; border: 1px dashed var(--border); border-radius: 14px; }
+
+  .pl { display: grid; grid-template-columns: 56px 1fr auto; gap: 10px; align-items: center; padding: 8px; border-radius: 12px; background: rgba(var(--panel-rgb), .55); border: 1px solid var(--border); margin-bottom: 6px; }
+  .pl .art { width: 56px; height: 56px; }
+  .frow { display: flex; gap: 6px; margin: 8px 0; }
+  .frow input { flex: 1; }
+  .btns { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+  .back { margin-bottom: 8px; }
+  .h2 { font: 700 1.15rem var(--body); letter-spacing: .08em; color: var(--red); text-transform: uppercase; margin: 2px 0 2px; }
+
+  /* mini player */
+  .mini { position: fixed; left: 8px; right: 8px; bottom: calc(env(safe-area-inset-bottom) + 8px); z-index: 20; height: var(--bar-h); max-width: 720px; margin: 0 auto;
+    display: grid; grid-template-columns: 48px 1fr auto auto; gap: 10px; align-items: center; padding: 8px 8px 8px 8px; border-radius: 16px;
+    background: rgba(var(--panel-hi-rgb), .96); border: 1px solid var(--red-dim); box-shadow: 0 6px 28px rgba(0,0,0,.5), 0 0 18px var(--red-glow); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+  .mini .prog { position: absolute; left: 14px; right: 14px; bottom: 3px; height: 2px; background: rgba(var(--red-rgb), .15); border-radius: 2px; overflow: hidden; }
+  .mini .prog i { display: block; height: 100%; width: 0; background: var(--red); }
+  .mini button { min-width: 44px; min-height: 44px; padding: 0; border: 0; background: none; font-size: 1.45rem; display: grid; place-items: center; color: var(--text); }
+
+  /* sheets */
+  .sheet { position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,.55); display: flex; align-items: flex-end; justify-content: center; }
+  .sheet[hidden] { display: none; }
+  .sheet > .card { width: 100%; max-width: 720px; max-height: 92vh; overflow-y: auto; background: rgb(var(--panel-hi-rgb)); border: 1px solid var(--border); border-bottom: 0;
+    border-radius: 20px 20px 0 0; padding: 16px 16px calc(env(safe-area-inset-bottom) + 18px); animation: up .22s ease; }
+  @keyframes up { from { transform: translateY(30px); opacity: 0; } }
+  .card h2 { margin: 0 0 10px; font: 700 1.1rem var(--body); letter-spacing: .1em; text-transform: uppercase; color: var(--red); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .lbl { font: .72rem var(--mono); color: var(--muted); letter-spacing: .08em; margin: 10px 0 4px; text-transform: uppercase; }
+  .small { font: .78rem/1.45 var(--mono); color: var(--muted); }
+  .meter { height: 8px; border-radius: 6px; background: rgba(var(--red-rgb), .12); overflow: hidden; margin: 6px 0; }
+  .meter i { display: block; height: 100%; background: var(--red); width: 0; }
+
+  /* full player */
+  #player > .card { max-height: 100vh; height: 100vh; border-radius: 0; display: flex; flex-direction: column; padding-top: calc(env(safe-area-inset-top) + 10px); }
+  .pl-top { display: flex; justify-content: space-between; align-items: center; }
+  .pl-top .ctx { font: .72rem var(--mono); color: var(--muted); letter-spacing: .1em; text-transform: uppercase; text-align: center; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stagebox { flex: 1; min-height: 0; display: grid; place-items: center; padding: 14px 0; }
+  .bigart { width: min(78vw, 46vh, 360px); aspect-ratio: 1; border-radius: 18px; overflow: hidden; background: linear-gradient(135deg, var(--yellow), var(--surface-2)); display: grid; place-items: center; font-size: 4rem;
+    box-shadow: 0 0 40px var(--red-glow); }
+  .bigart img { width: 100%; height: 100%; object-fit: cover; }
+  .playing .bigart { animation: breathe 3s ease-in-out infinite; } @keyframes breathe { 50% { box-shadow: 0 0 60px rgba(var(--cyan-rgb), .45); } }
+  #vid { width: 100%; max-height: 52vh; border-radius: 14px; background: #000; }
+  .ttl { font: 700 1.35rem var(--body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .art2 { color: var(--muted); font: .85rem var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  input[type=range] { width: 100%; accent-color: var(--red); height: 28px; margin: 10px 0 0; }
+  .times { display: flex; justify-content: space-between; font: .72rem var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+  .ctrls { display: flex; justify-content: space-between; align-items: center; margin: 10px 0 6px; }
+  .ctrls button { border: 0; background: none; font-size: 1.7rem; min-width: 54px; min-height: 54px; display: grid; place-items: center; color: var(--text); }
+  .ctrls .pp { width: 74px; height: 74px; border-radius: 50%; background: var(--red); color: var(--ink); font-size: 1.9rem; box-shadow: 0 0 24px var(--red-glow); }
+  .ctrls .tog { font-size: 1.4rem; color: var(--muted); position: relative; }
+  .ctrls .tog.on { color: var(--cyan); text-shadow: 0 0 10px rgba(var(--cyan-rgb), .6); }
+  .ctrls .tog small { position: absolute; right: 6px; top: 6px; font: 700 .7rem var(--mono); }
+  .extras { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; }
+  .extras button { font-size: .85rem; padding: 6px 12px; min-height: 38px; border-radius: 999px; }
+  .extras button.on { border-color: var(--cyan); color: var(--cyan); }
+
+  /* colors panel (same engine as Shadow/Studio) */
+  .seg { display: flex; gap: 6px; } .seg button { flex: 1; } .seg button.active { border-color: var(--red); color: var(--red); }
+  .slot { display: grid; grid-template-columns: 44px 1fr auto; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .slot input { width: 44px; height: 44px; border: 0; padding: 0; background: none; border-radius: 10px; }
+  .slot small { display: block; color: var(--muted); font: .7rem var(--mono); }
+  .presets { display: flex; flex-wrap: wrap; gap: 6px; }
+  .presets button { display: inline-flex; gap: 6px; align-items: center; font-size: .85rem; padding: 6px 10px; }
+  .presets button.active { border-color: var(--red); }
+  .sw { display: inline-flex; } .sw i { width: 12px; height: 12px; border-radius: 50%; margin-right: -3px; border: 1px solid rgba(0,0,0,.4); }
+  .linkish { background: none; border: 0; color: var(--muted); text-decoration: underline; padding: 6px 0; min-height: 0; }
+  .playbar { display: flex; gap: 6px; margin: 6px 0 10px; } .playbar button { flex: 1; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <h1 class="glitch" data-text="Saints//Music">Saints//Music</h1>
+    <div class="icons"><button id="openColors" aria-label="Colors">🎨</button><button id="openSettings" aria-label="Settings">⚙</button></div>
+  </div>
+  <div class="sub" id="sub">OFFLINE PLAYER · <span id="countLine">—</span></div>
+
+  <label class="add">＋ Add music &amp; videos<input type="file" id="pick" multiple accept="audio/*,video/*,.mp3,.m4a,.aac,.wav,.flac,.mp4,.mov,.m4v"></label>
+  <div class="note" id="addNote" role="status"></div>
+
+  <div class="tabs" id="tabs"><button data-tab="songs">Songs</button><button data-tab="videos">Videos</button><button data-tab="playlists">Playlists</button><button data-tab="recent">Recent</button></div>
+  <input type="search" class="search" id="q" placeholder="Search title or artist" autocomplete="off">
+  <div id="view"></div>
+</div>
+
+<!-- mini player -->
+<div class="mini" id="mini" hidden>
+  <div class="art" id="miniArt">♪</div>
+  <div class="meta"><div class="t1" id="miniT">—</div><div class="t2" id="miniA"></div></div>
+  <button id="miniPP" aria-label="Play or pause">▶</button>
+  <button id="miniNext" aria-label="Next">⏭</button>
+  <div class="prog"><i id="miniProg"></i></div>
+</div>
+
+<!-- full player -->
+<div class="sheet" id="player" hidden>
+  <div class="card">
+    <div class="pl-top"><button class="ghost" id="closePlayer" aria-label="Close">⌄</button><div class="ctx" id="ctx"></div><button class="ghost" id="plMore" aria-label="Song options">⋯</button></div>
+    <div class="stagebox"><div class="bigart" id="bigArt">♪</div><video id="vid" playsinline webkit-playsinline hidden></video></div>
+    <div class="ttl" id="pT">—</div><div class="art2" id="pA"></div>
+    <input type="range" id="seek" min="0" max="1000" value="0" aria-label="Seek">
+    <div class="times"><span id="tNow">0:00</span><span id="tLeft">-0:00</span></div>
+    <div class="ctrls">
+      <button class="tog" id="shuf" aria-label="Shuffle">🔀</button>
+      <button id="prev" aria-label="Previous">⏮</button>
+      <button class="pp" id="pp" aria-label="Play or pause">▶</button>
+      <button id="next" aria-label="Next">⏭</button>
+      <button class="tog" id="rep" aria-label="Repeat">🔁<small></small></button>
+    </div>
+    <div class="extras"><button id="watch" hidden>🎬 Watch video</button><button id="loop">🔂 Loop song</button><button id="sleep">☾ Sleep timer</button><button id="addToPl">＋ Playlist</button></div>
+    <div class="note" id="playerNote" role="status" style="text-align:center"></div>
+  </div>
+</div>
+<audio id="au" preload="auto"></audio>
+
+<!-- song options -->
+<div class="sheet" id="trackSheet" hidden><div class="card" role="dialog" aria-label="Song options">
+  <h2><span id="tsHead">Song</span><button id="tsClose">Done</button></h2>
+  <div class="lbl">Name</div><input type="text" id="tsTitle" maxlength="120">
+  <div class="lbl">Artist</div><input type="text" id="tsArtist" maxlength="80">
+  <div class="btns"><button class="primary" id="tsSave">Save name</button><span class="small" style="align-self:center">Renames it everywhere (the file stays the same)</span></div>
+  <div class="note" id="tsNameNote" role="status"></div>
+  <div class="lbl">Add to playlist</div>
+  <div class="frow"><select id="tsPl"></select><button id="tsAdd">Add</button></div>
+  <div class="note" id="tsPlNote" role="status"></div>
+  <div class="lbl">Crop (start / end)</div>
+  <div class="frow"><input type="text" id="cropStart" inputmode="decimal" placeholder="0:00" aria-label="Crop start"><span style="align-self:center">→</span><input type="text" id="cropEnd" inputmode="decimal" placeholder="end" aria-label="Crop end"></div>
+  <div class="btns"><button class="primary" id="cropSave">✂ Save crop</button><button id="cropTry">▶ Try it</button><button id="cropNowS">⌖ Start here</button><button id="cropNowE">⌖ End here</button><button class="ghost" id="cropReset">Undo crop</button></div>
+  <div class="note" id="cropNote" role="status"></div>
+  <div class="small" id="tsInfo"></div>
+  <div class="small" id="tsWhere" style="margin-top:6px;color:var(--text)"></div>
+  <div class="btns" id="tsActions"></div>
+  <div class="note" id="tsNote" role="status"></div>
+  <input type="file" id="linkPick" accept="audio/*,video/*,.mp3,.m4a,.aac,.wav,.flac,.mp4,.mov,.m4v" hidden>
+</div></div>
+
+<!-- sleep timer -->
+<div class="sheet" id="sleepSheet" hidden><div class="card" role="dialog" aria-label="Sleep timer">
+  <h2>Sleep timer <button id="sleepClose">Done</button></h2>
+  <div class="btns" id="sleepBtns"><button data-m="15">15 min</button><button data-m="30">30 min</button><button data-m="45">45 min</button><button data-m="60">1 hour</button><button data-m="track">End of this song</button><button data-m="off" class="ghost">Off</button></div>
+  <div class="note" id="sleepNote" role="status"></div>
+</div></div>
+
+<!-- settings -->
+<div class="sheet" id="settings" hidden><div class="card" role="dialog" aria-label="Settings">
+  <h2>Settings <button id="setClose">Done</button></h2>
+  <div class="lbl">On this phone</div>
+  <div class="small" id="storeLine">Checking…</div>
+  <div class="meter"><i id="storeBar"></i></div>
+  <div class="btns"><button id="persistBtn">🔒 Keep my music safe</button></div>
+  <div class="note" id="persistNote" role="status"></div>
+  <div class="lbl">Account &amp; sync</div>
+  <div class="small" id="acctLine"></div>
+  <form id="login" hidden>
+    <div class="small" style="margin:6px 0">Sign in with your planner login to sync playlists between devices, back songs up, and let Shadow control the music.</div>
+    <input type="email" id="em" placeholder="email" autocomplete="username" required style="margin-bottom:6px">
+    <input type="password" id="pw" placeholder="password" autocomplete="current-password" required style="margin-bottom:6px">
+    <button class="primary" style="width:100%">Sign in</button>
+  </form>
+  <div class="btns" id="acctBtns"></div>
+  <div class="note" id="acctNote" role="status"></div>
+  <div class="lbl">Cloud backup</div>
+  <div class="small">Anything up to 45 MB (songs, short clips) can be backed up to your private Supabase storage so another device can download it. Bigger videos: tap ⋯ → 📤 Send / save a copy → AirDrop, or Save to Files → iCloud Drive; on the other device add it and it links up by itself. Free plan: 1 GB shared with Studio.</div>
+  <div class="btns"><button id="backupAll">☁ Back up all songs</button><button id="restoreAll">⬇ Download missing songs</button></div>
+  <div class="note" id="cloudNote" role="status"></div>
+  <div class="lbl">Shadow</div>
+  <div class="small">Say "play my gym playlist", "skip", "pause the music" or "what's playing" to Shadow. Commands run while this app is open or playing.</div>
+  <div class="small" id="shadowLine" style="margin-top:4px"></div>
+</div></div>
+
+<!-- colors -->
+<div class="sheet" id="colorsPanel" hidden><div class="card" role="dialog" aria-label="Colors">
+  <h2>Colors <button id="closeColors">Done</button></h2>
+  <div class="seg"><button data-mode="dark">☾ Dark</button><button data-mode="light">☀ Light</button></div>
+  <div id="slots"></div>
+  <div class="small" style="margin:8px 0">Tap a color to open the color wheel. Changes show instantly.</div>
+  <div class="lbl">Presets</div>
+  <div class="presets" id="presets"></div>
+  <form class="frow" id="savePreset"><input type="text" id="presetName" placeholder="Name this preset" maxlength="24"><button class="primary">Save</button></form>
+  <div class="note" id="colorNote" role="status"></div>
+  <button class="linkish" id="resetColors">Back to the default colors</button>
+</div></div>
+
+<script src="app.js?v=3"></script>
+</body>
+</html>

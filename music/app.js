@@ -1,0 +1,847 @@
+// Saints//Music — Saint's own offline music + video player.
+// Media files live ON THIS PHONE (IndexedDB) so they play with no signal and no Supabase size limits.
+// The library list + playlists sync through the planner login (items "music_library"); songs ≤45 MB can be backed up
+// to the private "studio" bucket under <uid>/music/. Shadow controls playback by writing items "music_cmd" rows;
+// this app polls them and reports what's playing in items "music_state".
+const SB = 'https://jqxwcpaupnofrkekytwy.supabase.co', SB_KEY = 'sb_publishable_MLQde35CyY1kRCBNNVFW0g_1FMxO4bg';
+const CLOUD_MAX = 45e6;
+const $ = (id) => document.getElementById(id);
+const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const fmtT = (s) => { s = Math.max(0, Math.floor(Number(s) || 0)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = String(s % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${r}` : `${m}:${r}`; };
+const fmtB = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(2)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`);
+const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`);
+const say = (el, t, ms = 7000) => { const n = typeof el === 'string' ? $(el) : el; n.textContent = t; clearTimeout(n._t); if (ms) n._t = setTimeout(() => { n.textContent = ''; }, ms); };
+const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const FILLER = new Set(['my', 'the', 'a', 'some', 'playlist', 'songs', 'song', 'music', 'by', 'from', 'track', 'tracks', 'mix', 'please']);
+const normQ = (s) => norm(s).split(' ').filter((w) => w && !FILLER.has(w)).join(' ');
+
+// ── Phone storage (IndexedDB): files = media blobs by track id; kv = library, art, settings ──
+let dbp;
+function idb() {
+  return dbp || (dbp = new Promise((res, rej) => {
+    const r = indexedDB.open('saints-music', 1);
+    r.onupgradeneeded = () => { const d = r.result; d.createObjectStore('files'); d.createObjectStore('kv'); };
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  }));
+}
+async function tx(store, mode, fn) {
+  const d = await idb();
+  return new Promise((res, rej) => {
+    const t = d.transaction(store, mode), req = fn(t.objectStore(store));
+    t.oncomplete = () => res(req ? req.result : undefined);
+    t.onerror = () => rej(t.error); t.onabort = () => rej(t.error || new Error('Phone storage is full'));
+  });
+}
+const fileGet = (id) => tx('files', 'readonly', (s) => s.get(id));
+const filePut = (id, blob) => tx('files', 'readwrite', (s) => s.put(blob, id));
+const fileDel = (id) => tx('files', 'readwrite', (s) => s.delete(id));
+const fileKeys = () => tx('files', 'readonly', (s) => s.getAllKeys());
+const kvGet = (k) => tx('kv', 'readonly', (s) => s.get(k));
+const kvPut = (k, v) => tx('kv', 'readwrite', (s) => s.put(v, k));
+const kvDel = (k) => tx('kv', 'readwrite', (s) => s.delete(k));
+
+// ── Library ──
+// track: { id, title, artist, album, kind: 'audio'|'video', mime, size, duration, fileName, addedAt, editedAt, cloud, plays, lastPlayed }
+// playlist: { id, name, ids: [trackId], editedAt }
+let lib = { tracks: [], playlists: [], deleted: [], recent: [] };
+let onPhone = new Set();
+const arts = new Map();   // track id → small JPEG data URL (kept on the phone only)
+const byId = (id) => lib.tracks.find((t) => t.id === id);
+async function saveLib(sync = true) { await kvPut('lib', lib); if (sync) scheduleSync(); }
+
+// ── Login (shared with the planner/Studio/Shadow) ──
+async function plannerToken() {
+  let ses = null;
+  try { ses = JSON.parse(localStorage.getItem('planner-session') || 'null'); } catch { /* none */ }
+  if (!ses?.refresh_token) return null;
+  if (ses.expires_at && ses.expires_at * 1000 > Date.now() + 60e3) return ses.access_token;
+  if (!navigator.onLine) return null;
+  try {
+    const r = await fetch(`${SB}/auth/v1/token?grant_type=refresh_token`, { method: 'POST', headers: { apikey: SB_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: ses.refresh_token }) });
+    if (!r.ok) return null;
+    const j = await r.json();
+    const next = { ...ses, access_token: j.access_token, refresh_token: j.refresh_token, expires_at: Math.floor(Date.now() / 1000) + (j.expires_in || 3600) };
+    localStorage.setItem('planner-session', JSON.stringify(next));
+    return next.access_token;
+  } catch { return null; }
+}
+const signedIn = () => { try { return !!JSON.parse(localStorage.getItem('planner-session') || 'null')?.refresh_token; } catch { return false; } };
+async function sdb(method, path, body, prefer) {
+  const token = await plannerToken(); if (!token) throw new Error('Sign in first (⚙ Settings)');
+  const r = await fetch(`${SB}/rest/v1/${path}`, { method, headers: { apikey: SB_KEY, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(prefer ? { Prefer: prefer } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).message || `${method} ${r.status}`);
+  const t = await r.text(); return t ? JSON.parse(t) : null;
+}
+const uidOf = (token) => { try { return JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sub; } catch { return null; } };
+const enc = (p) => p.split('/').map(encodeURIComponent).join('/');
+async function putCloud(path, blob, onProgress) {
+  const token = await plannerToken(); if (!token) throw new Error('Sign in first');
+  const full = `${uidOf(token)}/${path}`;
+  // XHR so we can show upload progress
+  await new Promise((res, rej) => {
+    const x = new XMLHttpRequest();
+    x.open('POST', `${SB}/storage/v1/object/studio/${enc(full)}`);
+    x.setRequestHeader('apikey', SB_KEY); x.setRequestHeader('Authorization', `Bearer ${token}`);
+    x.setRequestHeader('Content-Type', blob.type || 'application/octet-stream'); x.setRequestHeader('x-upsert', 'true');
+    x.upload.onprogress = (e) => { if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total); };
+    x.onload = () => (x.status < 300 ? res() : rej(new Error(`Upload failed (${x.status}) ${(() => { try { return JSON.parse(x.responseText).message || ''; } catch { return ''; } })()}`)));
+    x.onerror = () => rej(new Error('Upload failed (network)'));
+    x.send(blob);
+  });
+  return full;
+}
+async function getCloud(full) {
+  const token = await plannerToken(); if (!token) throw new Error('Sign in first');
+  const r = await fetch(`${SB}/storage/v1/object/authenticated/studio/${enc(full)}`, { headers: { apikey: SB_KEY, Authorization: `Bearer ${token}` } });
+  if (!r.ok) throw new Error(`Download failed (${r.status})`);
+  return r.blob();
+}
+const delCloud = async (full) => { const token = await plannerToken(); if (!token) return; await fetch(`${SB}/storage/v1/object/studio/${enc(full)}`, { method: 'DELETE', headers: { apikey: SB_KEY, Authorization: `Bearer ${token}` } }).catch(() => {}); };
+
+// ── Sync the library list + playlists (never the media itself) ──
+let remoteId = null, syncT = null;
+const scheduleSync = () => { clearTimeout(syncT); syncT = setTimeout(() => pushRemote().catch(() => {}), 1500); };
+const newer = (a, b) => ((a?.editedAt || 0) >= (b?.editedAt || 0) ? a : b);
+function mergeRemote(r) {
+  const deleted = [...new Set([...(lib.deleted || []), ...(r.deleted || [])])].slice(-800), gone = new Set(deleted);
+  const tr = new Map();
+  for (const t of r.tracks || []) if (!gone.has(t.id)) tr.set(t.id, t);
+  for (const t of lib.tracks) if (!gone.has(t.id)) { const o = tr.get(t.id); tr.set(t.id, o ? { ...newer(t, o), plays: Math.max(t.plays || 0, o.plays || 0), lastPlayed: Math.max(t.lastPlayed || 0, o.lastPlayed || 0), cloud: t.cloud || o.cloud || null } : t); }
+  const pl = new Map();
+  for (const p of r.playlists || []) if (!gone.has(p.id)) pl.set(p.id, p);
+  for (const p of lib.playlists) if (!gone.has(p.id)) pl.set(p.id, pl.has(p.id) ? newer(p, pl.get(p.id)) : p);
+  lib = { ...lib, deleted, tracks: [...tr.values()].sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0)), playlists: [...pl.values()] };
+}
+async function pullRemote() {
+  if (!signedIn() || !navigator.onLine) return;
+  const rows = await sdb('GET', 'items?collection=eq.music_library&select=id,data&order=created_at.asc&limit=1');
+  if (rows?.length) { remoteId = rows[0].id; mergeRemote(rows[0].data || {}); await saveLib(false); render(); }
+  await pushRemote();
+}
+async function pushRemote() {
+  if (!signedIn() || !navigator.onLine) return;
+  const data = { tracks: lib.tracks, playlists: lib.playlists, deleted: lib.deleted.slice(-800), updatedAt: Date.now() };
+  if (remoteId) await sdb('PATCH', `items?id=eq.${remoteId}`, { data }, 'return=minimal');
+  else { const rows = await sdb('POST', 'items', { collection: 'music_library', data }, 'return=representation'); remoteId = rows?.[0]?.id || null; }
+}
+
+// ── Reading files: tags, cover art, length ──
+function syncsafe(b, i) { return ((b[i] & 127) << 21) | ((b[i + 1] & 127) << 14) | ((b[i + 2] & 127) << 7) | (b[i + 3] & 127); }
+function be32(b, i) { return ((b[i] << 24) >>> 0) + (b[i + 1] << 16) + (b[i + 2] << 8) + b[i + 3]; }
+function decodeText(bytes, e) {
+  try {
+    if (e === 0) return new TextDecoder('latin1').decode(bytes);
+    if (e === 3) return new TextDecoder('utf-8').decode(bytes);
+    if (e === 1) { if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes.subarray(2)); return new TextDecoder('utf-16le').decode(bytes[0] === 0xff && bytes[1] === 0xfe ? bytes.subarray(2) : bytes); }
+    if (e === 2) return new TextDecoder('utf-16be').decode(bytes);
+  } catch { /* odd encoding */ }
+  return '';
+}
+const frameText = (d) => decodeText(d.subarray(1), d[0]).replace(/\0+$/, '').split('\0')[0].trim();
+function skipString(d, i, e) {
+  if (e === 1 || e === 2) { while (i + 1 < d.length && !(d[i] === 0 && d[i + 1] === 0)) i += 2; return i + 2; }
+  while (i < d.length && d[i] !== 0) i++; return i + 1;
+}
+async function readId3(file) {
+  const h = new Uint8Array(await file.slice(0, 10).arrayBuffer());
+  if (h[0] !== 0x49 || h[1] !== 0x44 || h[2] !== 0x33) return null;
+  const ver = h[3]; if (ver < 3) return null;
+  const size = syncsafe(h, 6), b = new Uint8Array(await file.slice(10, 10 + Math.min(size, 12e6)).arrayBuffer());
+  let p = 0; const out = {};
+  if (h[5] & 0x40) p = ver === 4 ? syncsafe(b, 0) : be32(b, 0) + 4;
+  while (p + 10 <= b.length) {
+    const id = String.fromCharCode(b[p], b[p + 1], b[p + 2], b[p + 3]);
+    if (!/^[A-Z0-9]{4}$/.test(id)) break;
+    const fs = ver === 4 ? syncsafe(b, p + 4) : be32(b, p + 4);
+    if (fs <= 0 || p + 10 + fs > b.length) break;
+    const d = b.subarray(p + 10, p + 10 + fs); p += 10 + fs;
+    if (id === 'TIT2') out.title = frameText(d);
+    else if (id === 'TPE1') out.artist = frameText(d);
+    else if (id === 'TALB') out.album = frameText(d);
+    else if (id === 'APIC' && !out.pic) {
+      const e = d[0]; let i = 1; while (i < d.length && d[i] !== 0) i++;
+      let mime = decodeText(d.subarray(1, i), 0) || 'image/jpeg'; if (!mime.includes('/')) mime = `image/${mime.toLowerCase() === 'jpg' ? 'jpeg' : mime.toLowerCase()}`;
+      i = skipString(d, i + 2, e);
+      if (i < d.length) out.pic = new Blob([d.slice(i)], { type: mime });
+    }
+  }
+  return out;
+}
+function squareJpeg(src, w, h, size = 320) {
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  const s = Math.min(w, h); c.getContext('2d').drawImage(src, (w - s) / 2, (h - s) / 2, s, s, 0, 0, size, size);
+  return c.toDataURL('image/jpeg', 0.8);
+}
+async function shrinkImage(blob) {
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = new Image(); img.src = url; await img.decode();
+    return squareJpeg(img, img.naturalWidth, img.naturalHeight);
+  } finally { URL.revokeObjectURL(url); }
+}
+// Length (and a still frame for videos), with a timeout so one odd file never blocks the import
+function probeMedia(file, kind) {
+  return new Promise((resolve) => {
+    const el = document.createElement(kind === 'video' ? 'video' : 'audio'), url = URL.createObjectURL(file);
+    let done = false, duration = 0;
+    const finish = (frame = null) => { if (done) return; done = true; clearTimeout(timer); el.removeAttribute('src'); el.load(); URL.revokeObjectURL(url); resolve({ duration, frame }); };
+    const timer = setTimeout(() => finish(), 9000);
+    el.preload = 'metadata'; el.muted = true; el.playsInline = true; el.setAttribute('playsinline', '');
+    el.onloadedmetadata = () => {
+      duration = Number.isFinite(el.duration) ? el.duration : 0;
+      if (kind !== 'video') return finish();
+      el.onseeked = () => { try { finish(el.videoWidth ? squareJpeg(el, el.videoWidth, el.videoHeight) : null); } catch { finish(); } };
+      try { el.currentTime = Math.min(1.5, duration / 3 || 0.1); } catch { finish(); }
+    };
+    el.onerror = () => finish();
+    el.src = url;
+  });
+}
+const isVideo = (f) => /^video\//.test(f.type) || /\.(mp4|mov|m4v|webm)$/i.test(f.name);
+const cleanName = (n) => String(n).replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Untitled';
+
+async function storeBlob(id, f) {
+  try { await filePut(id, f); }
+  catch (err) {   // some iPhones won't store the picked File directly; store a plain copy instead
+    if (f.size > 400e6) throw new Error(`not enough phone storage for ${fmtB(f.size)} (${err.message || err.name})`);
+    await filePut(id, new Blob([await f.arrayBuffer()], { type: f.type }));
+  }
+}
+async function importFiles(files) {
+  let ok = 0, skip = 0, fail = 0; const note = $('addNote');
+  try { if (navigator.storage?.persist) navigator.storage.persist(); } catch { /* optional */ }
+  for (const [i, f] of files.entries()) {
+    say(note, `Adding ${i + 1} of ${files.length}: ${f.name} (${fmtB(f.size)})…`, 0);
+    const same = lib.tracks.find((t) => t.fileName === f.name && t.size === f.size);
+    if (same && onPhone.has(same.id)) { skip++; continue; }
+    try {
+      const kind = isVideo(f) ? 'video' : 'audio';
+      const id = same?.id || newId();
+      let title = cleanName(f.name), artist = '', album = '', art = null;
+      if (kind === 'audio' && (/mpeg|mp3/.test(f.type) || /\.mp3$/i.test(f.name))) {
+        const tag = await readId3(f).catch(() => null);
+        if (tag) { title = tag.title || title; artist = tag.artist || ''; album = tag.album || ''; if (tag.pic) art = await shrinkImage(tag.pic).catch(() => null); }
+      }
+      const probe = await probeMedia(f, kind);
+      art = art || probe.frame;
+      await storeBlob(id, f);
+      onPhone.add(id);
+      if (art) { arts.set(id, art); await kvPut(`art:${id}`, art); }
+      if (same) Object.assign(same, { duration: same.duration || probe.duration });
+      else lib.tracks.unshift({ id, title, artist, album, kind, mime: f.type || '', size: f.size, duration: probe.duration, fileName: f.name, addedAt: Date.now(), editedAt: Date.now(), cloud: null, plays: 0, lastPlayed: 0 });
+      ok++;
+      if (ok % 5 === 0) { await saveLib(false); render(); }
+    } catch (err) { fail++; say(note, `Couldn't add ${f.name}: ${err.message || err}`, 0); await new Promise((r) => setTimeout(r, 1200)); }
+  }
+  await saveLib(); render(); storageMeter();
+  say(note, `Added ${ok}${skip ? ` · ${skip} already on this phone` : ''}${fail ? ` · ${fail} failed` : ''}.`, 9000);
+}
+$('pick').addEventListener('change', (e) => { const files = [...e.target.files]; e.target.value = ''; if (files.length) importFiles(files); });
+
+// Line icons (follow the theme colors, unlike emoji)
+const svg = (d) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+const IC = {
+  play: svg('<path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5z"/>'),
+  pause: svg('<rect x="5.5" y="4" width="4.5" height="16" rx="1.2"/><rect x="14" y="4" width="4.5" height="16" rx="1.2"/>'),
+  next: svg('<path d="M4 5.6v12.8a.9.9 0 0 0 1.4.75L15 12.75a.9.9 0 0 0 0-1.5L5.4 4.85A.9.9 0 0 0 4 5.6z"/><rect x="17" y="4.5" width="3" height="15" rx="1"/>'),
+  prev: svg('<path d="M20 5.6v12.8a.9.9 0 0 1-1.4.75L9 12.75a.9.9 0 0 1 0-1.5l9.6-6.4A.9.9 0 0 1 20 5.6z"/><rect x="4" y="4.5" width="3" height="15" rx="1"/>'),
+  shuf: svg('<path d="M3 7h3.5c2 0 3.2.9 4.3 2.6l2.4 4.8c1.1 1.7 2.3 2.6 4.3 2.6H19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M3 17h3.5c1.4 0 2.4-.45 3.2-1.3M13.3 8.3c.8-.85 1.8-1.3 3.2-1.3H19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M18 4l3 3-3 3zM18 14l3 3-3 3z"/>'),
+  rep: svg('<path d="M4 11V9.5A3.5 3.5 0 0 1 7.5 6H18M20 13v1.5a3.5 3.5 0 0 1-3.5 3.5H6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M16 3l3.5 3L16 9zM8 15l-3.5 3L8 21z"/>'),
+};
+// ── Crop: each track can have its own start/end (the file itself is never changed) ──
+const clipStart = (t) => Math.max(0, Number(t?.trimStart) || 0);
+const clipEnd = (t, full) => { const f = full || t?.duration || 0, e = Number(t?.trimEnd) || 0; return e > clipStart(t) ? (f ? Math.min(e, f) : e) : f; };
+const clipLen = (t) => Math.max(0, clipEnd(t) - clipStart(t));
+const cropped = (t) => !!(Number(t?.trimStart) || Number(t?.trimEnd));
+const parseTime = (v) => { v = String(v || '').trim(); if (!v) return 0; const parts = v.split(':').map(Number); if (parts.some((n) => !Number.isFinite(n))) return NaN; return parts.reduce((s, n) => s * 60 + n, 0); };
+function startAt(el, s) { if (!s) return; const go = () => { try { el.currentTime = s; } catch { /* not ready */ } }; if (el.readyState >= 1) go(); else el.addEventListener('loadedmetadata', go, { once: true }); }
+
+// ── Player ──
+const au = $('au'), vid = $('vid');
+let queue = [], qi = -1, curUrl = null, curId = null, ctxName = '', watching = false, unlocked = false;
+let shuffle = false, repeat = 'off', sleepAt = 0, sleepEnd = false;
+const act = () => (watching ? vid : au);
+const cur = () => byId(curId);
+async function blobFor(t, note) {
+  let b = onPhone.has(t.id) ? await fileGet(t.id) : null;
+  if (!b && t.cloud && navigator.onLine && signedIn()) {
+    say(note, `Downloading "${t.title}" from your backup…`, 0);
+    b = await getCloud(t.cloud); await storeBlob(t.id, b); onPhone.add(t.id); say(note, '', 1);
+  }
+  return b || null;
+}
+function shuffled(a) { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+let baseOrder = [];
+function playList(ids, start = 0, name = '') {
+  ids = ids.filter((id) => byId(id)); if (!ids.length) return say('addNote', 'Nothing to play here yet.');
+  baseOrder = ids; ctxName = name;
+  if (shuffle) { const first = ids[start] ?? ids[0]; queue = [first, ...shuffled(ids.filter((x) => x !== first))]; return playIndex(0); }
+  queue = [...ids]; return playIndex(Math.max(0, Math.min(start, ids.length - 1)));
+}
+let skipping = 0;
+async function playIndex(i, autoplay = true) {
+  const t = byId(queue[i]); if (!t) return;
+  qi = i;
+  let blob = null;
+  try { blob = await blobFor(t, 'playerNote'); } catch (err) { say('playerNote', err.message); }
+  if (!blob) {
+    say('addNote', `"${t.title}" isn't on this phone${t.cloud ? '' : ' (add the file here, or back it up from the phone that has it)'}. Skipping.`);
+    if (++skipping < queue.length && i + 1 < queue.length) return playIndex(i + 1, autoplay);
+    skipping = 0; return;
+  }
+  skipping = 0;
+  if (curUrl) URL.revokeObjectURL(curUrl);
+  curUrl = URL.createObjectURL(blob); curId = t.id;
+  if (watching && t.kind !== 'video') setWatching(false, true);
+  au.src = curUrl; if (watching) vid.src = curUrl;
+  startAt(act(), clipStart(t));
+  t.plays = (t.plays || 0) + 1; t.lastPlayed = Date.now();
+  lib.recent = [t.id, ...(lib.recent || []).filter((x) => x !== t.id)].slice(0, 60);
+  saveLib();
+  setSession(t); renderNow(); render();
+  if (autoplay) await playNow();
+  sendState();
+}
+async function playNow() {
+  try { await act().play(); unlocked = true; } catch (err) { say('playerNote', err.name === 'NotAllowedError' ? 'Tap ▶ to start.' : `Can't play this file: ${err.message || err.name}`); renderNow(); }
+}
+function togglePlay() {
+  if (!curId) { const ids = visibleIds(); if (ids.length) playList(ids, 0, tabName()); return; }
+  if (act().paused) playNow(); else act().pause();
+}
+function next(auto = false) {
+  if (!queue.length) return;
+  if (qi + 1 < queue.length) return playIndex(qi + 1);
+  if (repeat === 'all') { if (shuffle) queue = shuffled(baseOrder); return playIndex(0); }
+  if (auto) { act().pause(); act().currentTime = clipStart(cur()); renderNow(); sendState(); }
+}
+function prev() {
+  const s0 = clipStart(cur()), into = act().currentTime - s0;
+  if (into > 3 || qi <= 0) { if (qi <= 0 && repeat === 'all' && into <= 3 && queue.length > 1) return playIndex(queue.length - 1); act().currentTime = s0; return; }
+  playIndex(qi - 1);
+}
+function setShuffle(on) {
+  shuffle = on;
+  if (curId && baseOrder.length) queue = on ? [curId, ...shuffled(baseOrder.filter((x) => x !== curId))] : [...baseOrder];
+  if (curId) qi = queue.indexOf(curId);
+  kvPut('prefs', { shuffle, repeat }); renderNow();
+}
+function setRepeat(r) { repeat = r; kvPut('prefs', { shuffle, repeat }); renderNow(); }
+// Watch mode: the same file in a <video>; the lock screen keeps using <audio>, so switching back hands the position over
+function setWatching(on, quiet = false) {
+  const t = cur(); if (on && t?.kind !== 'video') return;
+  const from = act(), wasPlaying = !from.paused, pos = from.currentTime;
+  watching = on;
+  if (on) { au.pause(); vid.src = curUrl; vid.currentTime = pos; vid.hidden = false; $('bigArt').hidden = true; if (wasPlaying) vid.play().catch(() => {}); }
+  else { vid.pause(); au.currentTime = pos; vid.hidden = true; $('bigArt').hidden = false; if (wasPlaying && !quiet) au.play().catch(() => {}); vid.removeAttribute('src'); vid.load(); }
+  renderNow();
+}
+// Leaving the app while watching: keep the sound going on <audio> (iPhone stops video in the background)
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && watching && !vid.paused) { const pos = vid.currentTime; watching = false; vid.pause(); au.currentTime = pos; au.play().catch(() => {}); vid.hidden = true; $('bigArt').hidden = false; }
+  if (!document.hidden) { pollShadow(); renderNow(); }
+});
+let ending = false;
+function clipDone(el) {
+  if (ending) return; ending = true; setTimeout(() => { ending = false; }, 600);
+  if (sleepEnd) { sleepEnd = false; el.pause(); say('playerNote', 'Sleep timer: stopped.'); renderNow(); sendState(); return; }
+  if (repeat === 'one') { el.currentTime = clipStart(cur()); el.play().catch(() => {}); } else next(true);
+}
+for (const el of [au, vid]) {
+  el.addEventListener('ended', () => { if (el === act()) clipDone(el); });
+  el.addEventListener('play', () => { if (el === act()) { renderNow(); sendState(); } });
+  el.addEventListener('pause', () => { if (el === act()) { renderNow(); sendState(); } });
+  el.addEventListener('timeupdate', () => { if (el === act()) tick(); });
+  el.addEventListener('loadedmetadata', () => { const t = cur(); if (t && el === act() && Number.isFinite(el.duration) && Math.abs((t.duration || 0) - el.duration) > 1) { t.duration = el.duration; saveLib(false); } });
+}
+
+// ── Lock screen / Control Center ──
+function setSession(t) {
+  if (!('mediaSession' in navigator)) return;
+  const art = arts.get(t.id);
+  try {
+    navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.artist || 'Saints//Music', album: ctxName || t.album || '',
+      artwork: art ? [{ src: art, sizes: '320x320', type: 'image/jpeg' }] : [{ src: 'icon-512.png?v=2', sizes: '512x512', type: 'image/png' }] });
+  } catch { /* old browser */ }
+}
+if ('mediaSession' in navigator) {
+  const h = (a, f) => { try { navigator.mediaSession.setActionHandler(a, f); } catch { /* unsupported */ } };
+  h('play', () => playNow()); h('pause', () => act().pause());
+  h('previoustrack', () => prev()); h('nexttrack', () => next());
+  h('seekto', (e) => { act().currentTime = clipStart(cur()) + e.seekTime; tick(true); });
+  h('stop', () => act().pause());
+}
+let lastPos = 0;
+function tick(force) {
+  const el = act(), t = cur(), full = el.duration || t?.duration || 0, s = clipStart(t), e = clipEnd(t, full), d = Math.max(0, e - s), p = Math.max(0, (el.currentTime || 0) - s);
+  if (t && Number(t.trimEnd) && !el.paused && el.currentTime >= e - 0.12) { clipDone(el); return; }
+  if (!seeking) $('seek').value = d ? Math.round((Math.min(p, d) / d) * 1000) : 0;
+  $('tNow').textContent = fmtT(p); $('tLeft').textContent = `-${fmtT(Math.max(0, d - p))}`;
+  $('miniProg').style.width = d ? `${Math.min(100, (p / d) * 100)}%` : '0';
+  if (sleepAt && Date.now() >= sleepAt) { sleepAt = 0; el.pause(); say('playerNote', 'Sleep timer: stopped.'); }
+  if ('mediaSession' in navigator && navigator.mediaSession.setPositionState && d && (force || Date.now() - lastPos > 4000)) {
+    lastPos = Date.now(); try { navigator.mediaSession.setPositionState({ duration: d, position: Math.min(p, d), playbackRate: el.playbackRate || 1 }); } catch { /* ok */ }
+  }
+}
+let seeking = false;
+const clipD = () => { const t = cur(); return Math.max(0, clipEnd(t, act().duration) - clipStart(t)); };
+$('seek').addEventListener('input', () => { seeking = true; $('tNow').textContent = fmtT((clipD() * $('seek').value) / 1000); });
+$('seek').addEventListener('change', () => { const d = clipD(); if (d) act().currentTime = clipStart(cur()) + (d * $('seek').value) / 1000; seeking = false; tick(true); });
+setInterval(() => { if (sleepAt && Date.now() >= sleepAt) tick(); }, 15000);
+
+// ── Now-playing UI ──
+const artHtml = (id, fallback) => (arts.get(id) ? `<img src="${arts.get(id)}" alt="">` : fallback);
+function renderNow() {
+  const t = cur(), playing = !!t && !act().paused;
+  $('mini').hidden = !t;
+  if (!t) return;
+  $('miniArt').innerHTML = artHtml(t.id, t.kind === 'video' ? '🎬' : '♪');
+  $('miniT').textContent = t.title; $('miniA').textContent = t.artist || (t.kind === 'video' ? 'Video' : '');
+  $('miniPP').innerHTML = playing ? IC.pause : IC.play; $('pp').innerHTML = playing ? IC.pause : IC.play;
+  $('bigArt').innerHTML = artHtml(t.id, t.kind === 'video' ? '🎬' : '♪');
+  $('pT').textContent = t.title; $('pA').textContent = [t.artist, t.album].filter(Boolean).join(' · ') || (t.kind === 'video' ? 'Video' : 'Unknown artist');
+  $('ctx').textContent = `${ctxName || 'Library'} · ${qi + 1}/${queue.length}`;
+  $('player').querySelector('.card').classList.toggle('playing', playing);
+  $('shuf').classList.toggle('on', shuffle);
+  $('rep').classList.toggle('on', repeat !== 'off'); $('rep').innerHTML = IC.rep + (repeat === 'one' ? '<small>1</small>' : '');
+  $('watch').hidden = t.kind !== 'video'; $('watch').textContent = watching ? '🎧 Listen only' : '🎬 Watch video'; $('watch').classList.toggle('on', watching);
+  $('loop').classList.toggle('on', repeat === 'one'); $('loop').textContent = repeat === 'one' ? '🔂 Looping' : '🔂 Loop song';
+  $('sleep').classList.toggle('on', !!(sleepAt || sleepEnd));
+  $('sleep').textContent = sleepAt ? `☾ ${Math.max(1, Math.round((sleepAt - Date.now()) / 60000))} min` : sleepEnd ? '☾ End of song' : '☾ Sleep timer';
+  if ('mediaSession' in navigator) navigator.mediaSession.playbackState = playing ? 'playing' : 'paused';
+  tick();
+}
+$('miniPP').onclick = (e) => { e.stopPropagation(); togglePlay(); };
+$('miniNext').onclick = (e) => { e.stopPropagation(); next(); };
+$('mini').onclick = () => { $('player').hidden = false; renderNow(); };
+$('closePlayer').onclick = () => { $('player').hidden = true; };
+$('pp').onclick = togglePlay; $('next').onclick = () => next(); $('prev').onclick = prev;
+$('shuf').onclick = () => setShuffle(!shuffle);
+const repWords = { off: 'Repeat off', all: 'Repeating the list', one: 'Looping this song over and over' };
+$('rep').onclick = () => { setRepeat(repeat === 'off' ? 'all' : repeat === 'all' ? 'one' : 'off'); say('playerNote', repWords[repeat]); };
+$('loop').onclick = () => { setRepeat(repeat === 'one' ? 'off' : 'one'); say('playerNote', repWords[repeat]); };
+$('watch').onclick = () => setWatching(!watching);
+$('plMore').onclick = () => { if (curId) openTrack(curId); };
+$('addToPl').onclick = () => { if (curId) openTrack(curId, true); };
+$('sleep').onclick = () => { $('sleepSheet').hidden = false; };
+$('sleepClose').onclick = () => { $('sleepSheet').hidden = true; };
+$('sleepBtns').onclick = (e) => {
+  const m = e.target.closest('button')?.dataset.m; if (!m) return;
+  sleepAt = 0; sleepEnd = false;
+  if (m === 'track') { sleepEnd = true; say('sleepNote', 'Stops when this song ends.'); }
+  else if (m !== 'off') { sleepAt = Date.now() + Number(m) * 60000; say('sleepNote', `Stops at ${new Date(sleepAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`); }
+  else say('sleepNote', 'Sleep timer off.');
+  renderNow();
+};
+
+// ── Library views ──
+let tab = 'songs', openPl = null;
+try { tab = localStorage.getItem('music-tab') || 'songs'; } catch { /* fine */ }
+const tabName = () => ({ songs: 'Songs', videos: 'Videos', recent: 'Recently played' }[tab] || 'Library');
+function matchQ(t, q) { if (!q) return true; const s = norm(`${t.title} ${t.artist} ${t.album}`); return norm(q).split(' ').every((w) => s.includes(w)); }
+function listFor(which) {
+  const q = $('q').value;
+  if (which === 'videos') return lib.tracks.filter((t) => t.kind === 'video' && matchQ(t, q));
+  if (which === 'recent') return (lib.recent || []).map(byId).filter((t) => t && matchQ(t, q));
+  return lib.tracks.filter((t) => t.kind !== 'video' && matchQ(t, q));
+}
+function visibleIds() { if (tab === 'playlists' && openPl) return (lib.playlists.find((p) => p.id === openPl)?.ids || []); return listFor(tab).map((t) => t.id); }
+function rowHtml(t, extra = '') {
+  const here = onPhone.has(t.id);
+  const sub = [t.artist || (t.kind === 'video' ? 'Video' : 'Unknown artist'), t.duration ? `${cropped(t) ? '✂ ' : ''}${fmtT(clipLen(t))}` : '', here ? '' : t.cloud ? '☁ in backup' : '📲 on another device', t.cloud && here ? '☁' : ''].filter(Boolean).join(' · ');
+  return `<div class="row${t.id === curId ? ' cur' : ''}${here || t.cloud ? '' : ' missing'}" data-id="${t.id}">
+    <div class="art">${artHtml(t.id, t.kind === 'video' ? '🎬' : '♪')}</div>
+    <div class="meta"><div class="t1">${esc(t.title)}</div><div class="t2">${esc(sub)}</div></div>
+    ${extra}<button class="more" data-more="${t.id}" aria-label="Options">⋯</button></div>`;
+}
+function render() {
+  document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
+  const songs = lib.tracks.filter((t) => t.kind !== 'video').length, vids = lib.tracks.length - songs;
+  $('countLine').textContent = `${songs} SONG${songs === 1 ? '' : 'S'} · ${vids} VIDEO${vids === 1 ? '' : 'S'} · ${lib.playlists.length} PLAYLIST${lib.playlists.length === 1 ? '' : 'S'}`;
+  $('q').hidden = tab === 'playlists' && !openPl;
+  const v = $('view');
+  if (tab === 'playlists') return renderPlaylists(v);
+  const list = listFor(tab);
+  if (!list.length) {
+    v.innerHTML = `<div class="empty">${$('q').value ? 'Nothing matches that search.' : tab === 'recent' ? 'Songs you play show up here.' : tab === 'videos' ? 'Add MP4 / MOV videos from Photos or Files with the button above. Videos play with sound on the lock screen too; tap 🎬 Watch to see them.' : 'Add MP3s, M4As or videos from Files or Photos with the button above.<br><br>They\'re saved on this phone, so they play with no signal.'}</div>`;
+    return;
+  }
+  v.innerHTML = `<div class="playbar"><button class="primary" data-playall="0">▶ Play</button><button data-playall="1">🔀 Shuffle</button></div><div class="list">${list.map((t) => rowHtml(t)).join('')}</div>`;
+}
+function renderPlaylists(v) {
+  const p = openPl && lib.playlists.find((x) => x.id === openPl);
+  if (p) {
+    const tracks = p.ids.map(byId).filter((t) => t && matchQ(t, $('q').value));
+    const total = p.ids.map(byId).filter(Boolean).reduce((s, t) => s + (t.duration || 0), 0);
+    v.innerHTML = `<button class="ghost back" data-back>‹ Playlists</button>
+      <div class="h2">${esc(p.name)}</div><div class="small">${p.ids.length} item${p.ids.length === 1 ? '' : 's'} · ${fmtT(total)}</div>
+      <div class="playbar"><button class="primary" data-playall="0">▶ Play</button><button data-playall="1">🔀 Shuffle</button></div>
+      <div class="list">${tracks.map((t) => rowHtml(t, `<span style="display:flex;gap:2px"><button class="more" data-up="${t.id}" aria-label="Move up">↑</button></span>`)).join('') || '<div class="empty">Empty. Tap ⋯ on any song → Add to playlist.</div>'}</div>
+      <div class="frow" style="margin-top:14px"><input type="text" id="plRename" value="${esc(p.name)}" maxlength="40"><button id="plRenameBtn">Rename</button></div>
+      <div class="btns"><button class="danger" id="plDelete">Delete playlist</button></div><div class="note" id="plNote" role="status"></div>`;
+    return;
+  }
+  v.innerHTML = `<form class="frow" id="newPl"><input type="text" id="newPlName" placeholder="New playlist name (e.g. Gym)" maxlength="40"><button class="primary">Create</button></form><div class="note" id="newPlNote" role="status"></div>
+    ${lib.playlists.length ? lib.playlists.map((pl) => { const first = pl.ids.find((id) => arts.get(id)); const dur = pl.ids.map(byId).filter(Boolean).reduce((s, t) => s + (t.duration || 0), 0);
+      return `<div class="pl" data-pl="${pl.id}"><div class="art">${first ? `<img src="${arts.get(first)}" alt="">` : '♫'}</div><div class="meta"><div class="t1">${esc(pl.name)}</div><div class="t2">${pl.ids.length} · ${fmtT(dur)}</div></div><button class="more" data-playpl="${pl.id}" aria-label="Play">▶</button></div>`; }).join('')
+      : '<div class="empty">No playlists yet. Make one above, then tap ⋯ on songs to add them.</div>'}`;
+}
+$('tabs').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; tab = b.dataset.tab; openPl = null; try { localStorage.setItem('music-tab', tab); } catch { /* fine */ } render(); window.scrollTo({ top: 0 }); };
+$('q').addEventListener('input', () => render());
+$('view').addEventListener('click', async (e) => {
+  const more = e.target.closest('[data-more]'); if (more) return openTrack(more.dataset.more);
+  const up = e.target.closest('[data-up]');
+  if (up) { const p = lib.playlists.find((x) => x.id === openPl), i = p.ids.indexOf(up.dataset.up); if (i > 0) { [p.ids[i - 1], p.ids[i]] = [p.ids[i], p.ids[i - 1]]; p.editedAt = Date.now(); await saveLib(); render(); } return; }
+  const all = e.target.closest('[data-playall]');
+  if (all) { const ids = visibleIds(); if (all.dataset.playall === '1') setShuffle(true); else if (shuffle) setShuffle(false); return playList(ids, all.dataset.playall === '1' ? Math.floor(Math.random() * ids.length) : 0, openPl ? lib.playlists.find((x) => x.id === openPl)?.name : tabName()); }
+  if (e.target.closest('[data-back]')) { openPl = null; $('q').value = ''; return render(); }
+  const ppl = e.target.closest('[data-playpl]');
+  if (ppl) { const p = lib.playlists.find((x) => x.id === ppl.dataset.playpl); return playList(p.ids, 0, p.name); }
+  const pl = e.target.closest('[data-pl]'); if (pl) { openPl = pl.dataset.pl; $('q').value = ''; render(); window.scrollTo({ top: 0 }); return; }
+  if (e.target.id === 'plRenameBtn') { const p = lib.playlists.find((x) => x.id === openPl), n = $('plRename').value.trim(); if (!n) return; p.name = n; p.editedAt = Date.now(); await saveLib(); render(); say('plNote', 'Renamed.'); return; }
+  if (e.target.id === 'plDelete') {
+    if (e.target.dataset.sure !== '1') { e.target.dataset.sure = '1'; e.target.textContent = 'Tap again to delete'; say('plNote', 'Songs stay in your library.'); return; }
+    lib.deleted.push(openPl); lib.playlists = lib.playlists.filter((x) => x.id !== openPl); openPl = null; await saveLib(); render(); return;
+  }
+  const row = e.target.closest('.row[data-id]');
+  if (row) { const ids = visibleIds(); playList(ids, ids.indexOf(row.dataset.id), openPl ? lib.playlists.find((x) => x.id === openPl)?.name : tabName()); }
+});
+$('view').addEventListener('submit', async (e) => {
+  if (e.target.id !== 'newPl') return; e.preventDefault();
+  const name = $('newPlName').value.trim(); if (!name) return say('newPlNote', 'Give it a name first.');
+  if (lib.playlists.some((p) => norm(p.name) === norm(name))) return say('newPlNote', 'You already have a playlist with that name.');
+  lib.playlists.push({ id: newId(), name, ids: [], editedAt: Date.now() }); await saveLib(); render(); say('newPlNote', `Made "${name}". Tap ⋯ on songs to add them.`);
+});
+
+// ── Song options sheet ──
+let tsId = null;
+function openTrack(id, focusPl = false) {
+  const t = byId(id); if (!t) return; tsId = id;
+  $('tsHead').textContent = t.kind === 'video' ? 'Video' : 'Song';
+  $('tsTitle').value = t.title; $('tsArtist').value = t.artist || '';
+  $('tsPl').innerHTML = lib.playlists.length ? lib.playlists.map((p) => `<option value="${p.id}">${esc(p.name)}${p.ids.includes(id) ? ' ✓' : ''}</option>`).join('') + '<option value="__new">＋ New playlist…</option>' : '<option value="__new">＋ New playlist…</option>';
+  const here = onPhone.has(id);
+  $('tsInfo').textContent = `${t.fileName || ''} · ${fmtB(t.size || 0)}${t.duration ? ` · ${fmtT(t.duration)}` : ''} · ${here ? 'on this phone' : 'not on this phone'}${t.cloud ? ' · backed up ☁' : ''} · played ${t.plays || 0}×`;
+  $('tsWhere').textContent = here ? (t.size > CLOUD_MAX && !t.cloud ? `Too big for the cloud backup (${fmtB(t.size)}). To get it on another phone or iPad: 📤 Send / save a copy → AirDrop it, or Save to Files → iCloud Drive. Then on the other device add it with ＋ Add music & videos and it links up automatically (same file name).` : '')
+    : `This one's on your other device${t.cloud ? ' and in your backup: tap ⬇ to download it' : ''}. ${t.cloud ? 'Or' : 'To get it here'}: on that device tap ⋯ → 📤 Send / save a copy (AirDrop, or Save to Files → iCloud Drive), then tap 📎 below and pick it.`;
+  $('cropStart').value = Number(t.trimStart) ? fmtT(t.trimStart) : ''; $('cropEnd').value = Number(t.trimEnd) ? fmtT(t.trimEnd) : '';
+  $('cropStart').placeholder = '0:00'; $('cropEnd').placeholder = t.duration ? fmtT(t.duration) : 'end';
+  $('cropNowS').hidden = $('cropNowE').hidden = id !== curId; $('cropReset').hidden = !cropped(t);
+  say('cropNote', '', 1);
+  const inPl = openPl && lib.playlists.find((p) => p.id === openPl)?.ids.includes(id);
+  $('tsActions').innerHTML = [
+    !t.cloud && here && t.size <= CLOUD_MAX ? '<button data-a="backup">☁ Back up</button>' : '',
+    here ? '<button data-a="send">📤 Send / save a copy</button>' : '',
+    !here ? '<button data-a="link">📎 Add the file on this device</button>' : '',
+    !here && t.cloud ? '<button data-a="download">⬇ Download to phone</button>' : '',
+    inPl ? '<button data-a="unlist">Remove from this playlist</button>' : '',
+    here ? '<button data-a="offphone">Remove from this phone</button>' : '',
+    '<button class="danger" data-a="delete">Delete everywhere</button>',
+  ].join('');
+  say('tsNote', '', 1); say('tsPlNote', '', 1); say('tsNameNote', '', 1);
+  $('trackSheet').hidden = false;
+  if (focusPl) $('tsPl').focus();
+}
+$('tsClose').onclick = () => { $('trackSheet').hidden = true; };
+$('tsSave').onclick = async () => {
+  if (!$('tsTitle').value.trim()) return say('tsNameNote', 'Give it a name first.');
+  const t = byId(tsId); t.title = $('tsTitle').value.trim() || t.title; t.artist = $('tsArtist').value.trim(); t.editedAt = Date.now();
+  await saveLib(); render(); if (tsId === curId) { setSession(t); renderNow(); } say('tsNameNote', 'Saved.');
+};
+$('tsAdd').onclick = async () => {
+  let pid = $('tsPl').value;
+  if (pid === '__new') {
+    const name = (prompt('New playlist name') || '').trim(); if (!name) return;
+    pid = newId(); lib.playlists.push({ id: pid, name, ids: [], editedAt: Date.now() });
+  }
+  const p = lib.playlists.find((x) => x.id === pid); if (!p) return;
+  if (p.ids.includes(tsId)) return say('tsPlNote', `Already in "${p.name}".`);
+  p.ids.push(tsId); p.editedAt = Date.now(); await saveLib(); render(); openTrack(tsId); say('tsPlNote', `Added to "${p.name}".`);
+};
+$('tsActions').onclick = async (e) => {
+  const b = e.target.closest('button[data-a]'); if (!b) return; const t = byId(tsId), a = b.dataset.a;
+  try {
+    if (a === 'backup') { b.disabled = true; await backupOne(t, (f) => say('tsNote', `Uploading… ${Math.round(f * 100)}%`, 0)); say('tsNote', 'Backed up ☁'); openTrack(tsId); say('tsNote', 'Backed up ☁'); }
+    if (a === 'download') { b.disabled = true; await blobFor(t, 'tsNote'); render(); openTrack(tsId); say('tsNote', 'On this phone now.'); storageMeter(); }
+    if (a === 'send') {
+      if (!b._file) {   // tap 1: get the file ready; tap 2 opens the share sheet (iPhone only allows Share straight from a tap)
+        const blob = await fileGet(t.id); if (!blob) throw new Error('Not on this phone.');
+        b._file = new File([blob], t.fileName || `${t.title}${t.kind === 'video' ? '.mp4' : '.mp3'}`, { type: blob.type || t.mime || 'application/octet-stream' });
+        b.textContent = '📤 Tap again to send'; say('tsNote', `Ready (${fmtB(t.size)}). Tap again, then pick AirDrop or Save to Files → iCloud Drive.`, 0); return;
+      }
+      const f = b._file;
+      if (navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f], title: t.title }); say('tsNote', 'Sent. On the other device, add it with ＋ Add music & videos.', 0); } catch (err) { if (err.name !== 'AbortError') throw err; } }
+      else { const u = URL.createObjectURL(f), l = document.createElement('a'); l.href = u; l.download = f.name; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 60e3); say('tsNote', 'Downloading a copy.', 0); }
+      return;
+    }
+    if (a === 'link') { $('linkPick').click(); return; }
+    if (a === 'unlist') { const p = lib.playlists.find((x) => x.id === openPl); p.ids = p.ids.filter((x) => x !== tsId); p.editedAt = Date.now(); await saveLib(); render(); $('trackSheet').hidden = true; }
+    if (a === 'offphone') {
+      if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to remove'; say('tsNote', t.cloud ? 'It stays in your backup and library.' : 'Not backed up: you\'d need the file again to play it here.', 0); return; }
+      if (tsId === curId) { act().pause(); }
+      await fileDel(tsId); onPhone.delete(tsId); render(); openTrack(tsId); say('tsNote', 'Removed from this phone.'); storageMeter();
+    }
+    if (a === 'delete') {
+      if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to delete'; say('tsNote', 'Removes it from the library, every playlist and the backup.', 0); return; }
+      if (tsId === curId) { act().pause(); curId = null; renderNow(); }
+      await fileDel(tsId).catch(() => {}); onPhone.delete(tsId); arts.delete(tsId); kvDel(`art:${tsId}`).catch(() => {});
+      if (t.cloud) delCloud(t.cloud);
+      lib.tracks = lib.tracks.filter((x) => x.id !== tsId); lib.deleted.push(tsId);
+      for (const p of lib.playlists) if (p.ids.includes(tsId)) { p.ids = p.ids.filter((x) => x !== tsId); p.editedAt = Date.now(); }
+      lib.recent = (lib.recent || []).filter((x) => x !== tsId);
+      await saveLib(); render(); $('trackSheet').hidden = true; storageMeter();
+    }
+  } catch (err) { b.disabled = false; say('tsNote', err.message || String(err), 0); }
+};
+async function backupOne(t, onProgress) {
+  if (!signedIn()) throw new Error('Sign in first (⚙ Settings).');
+  if (t.size > CLOUD_MAX) throw new Error(`Too big for the free plan (${fmtB(t.size)}; max 45 MB).`);
+  const blob = await fileGet(t.id); if (!blob) throw new Error('Not on this phone.');
+  const ext = (t.fileName || '').match(/\.[a-z0-9]{1,5}$/i)?.[0] || (t.kind === 'video' ? '.mp4' : '.mp3');
+  t.cloud = await putCloud(`music/${t.id}${ext.toLowerCase()}`, blob, onProgress); t.editedAt = Date.now();
+  await saveLib(); render();
+}
+$('linkPick').addEventListener('change', async (e) => {
+  const f = e.target.files[0]; e.target.value = ''; const t = byId(tsId); if (!f || !t) return;
+  try {
+    say('tsNote', `Saving ${f.name} (${fmtB(f.size)}) to this phone…`, 0);
+    await storeBlob(t.id, f); onPhone.add(t.id);
+    if (!arts.get(t.id)) { const pr = await probeMedia(f, t.kind); if (pr.frame) { arts.set(t.id, pr.frame); kvPut(`art:${t.id}`, pr.frame); } }
+    if (f.size !== t.size) { t.size = f.size; t.editedAt = Date.now(); await saveLib(); }
+    render(); openTrack(t.id); say('tsNote', 'On this phone now.'); storageMeter();
+  } catch (err) { say('tsNote', err.message || String(err), 0); }
+});
+const cropHere = (which) => { const p = act().currentTime || 0; $(which).value = fmtT(p); say('cropNote', `${which === 'cropStart' ? 'Start' : 'End'} set to ${fmtT(p)}. Tap ✂ Save crop.`, 0); };
+$('cropNowS').onclick = () => cropHere('cropStart'); $('cropNowE').onclick = () => cropHere('cropEnd');
+$('cropSave').onclick = async () => {
+  const t = byId(tsId), s = parseTime($('cropStart').value), e = $('cropEnd').value.trim() ? parseTime($('cropEnd').value) : 0;
+  if (!Number.isFinite(s) || !Number.isFinite(e)) return say('cropNote', 'Use minutes:seconds, like 0:45 or 3:10.');
+  if (t.duration && s >= t.duration) return say('cropNote', `Start is past the end (${fmtT(t.duration)}).`);
+  if (e && e <= s + 1) return say('cropNote', 'End has to be after the start.');
+  t.trimStart = s || 0; t.trimEnd = e && (!t.duration || e < t.duration - 0.5) ? e : 0; t.editedAt = Date.now();
+  await saveLib(); render(); openTrack(t.id);
+  if (t.id === curId) { const el = act(); if (el.currentTime < clipStart(t) || (t.trimEnd && el.currentTime > t.trimEnd)) el.currentTime = clipStart(t); tick(true); }
+  say('cropNote', cropped(t) ? `Cropped: plays ${fmtT(clipStart(t))} → ${fmtT(clipEnd(t))} (${fmtT(clipLen(t))}). The original file isn't touched.` : 'Plays the whole thing.', 0);
+};
+$('cropReset').onclick = async () => { const t = byId(tsId); t.trimStart = 0; t.trimEnd = 0; t.editedAt = Date.now(); await saveLib(); render(); openTrack(t.id); say('cropNote', 'Crop removed: plays the whole thing.'); };
+$('cropTry').onclick = async () => {
+  const t = byId(tsId), s = parseTime($('cropStart').value) || 0;
+  if (curId !== t.id) { const ids = visibleIds(); await playList(ids.includes(t.id) ? ids : [t.id], ids.includes(t.id) ? ids.indexOf(t.id) : 0, openPl ? lib.playlists.find((x) => x.id === openPl)?.name : tabName()); }
+  act().currentTime = s; playNow(); say('cropNote', `Playing from ${fmtT(s)}.`);
+};
+
+$('backupAll').onclick = async () => {
+  const todo = lib.tracks.filter((t) => !t.cloud && onPhone.has(t.id) && t.size <= CLOUD_MAX);
+  if (!signedIn()) return say('cloudNote', 'Sign in first.');
+  if (!todo.length) return say('cloudNote', 'Every song on this phone is already backed up.');
+  const total = todo.reduce((s, t) => s + t.size, 0); let n = 0;
+  for (const t of todo) { try { await backupOne(t, (f) => say('cloudNote', `Backing up ${n + 1} of ${todo.length} (${fmtB(total)} total): ${t.title} ${Math.round(f * 100)}%`, 0)); n++; } catch (err) { say('cloudNote', `${t.title}: ${err.message}`, 0); return; } }
+  say('cloudNote', `Backed up ${n} song${n === 1 ? '' : 's'} (${fmtB(total)}).`, 0);
+};
+$('restoreAll').onclick = async () => {
+  const todo = lib.tracks.filter((t) => !onPhone.has(t.id) && t.cloud);
+  if (!todo.length) return say('cloudNote', 'Nothing to download: every backed-up song is already here.');
+  let n = 0;
+  for (const t of todo) { try { say('cloudNote', `Downloading ${n + 1} of ${todo.length}: ${t.title}`, 0); await blobFor(t, 'cloudNote'); n++; } catch (err) { say('cloudNote', `${t.title}: ${err.message}`, 0); return; } }
+  render(); storageMeter(); say('cloudNote', `Downloaded ${n}.`, 0);
+};
+
+// ── Settings: storage + account ──
+async function storageMeter() {
+  let used = 0; for (const t of lib.tracks) if (onPhone.has(t.id)) used += t.size || 0;
+  let line = `Music on this phone: ${fmtB(used)}`;
+  try {
+    const est = await navigator.storage?.estimate?.();
+    if (est?.quota) { line += ` · room for about ${fmtB(Math.max(0, est.quota - est.usage))} more`; $('storeBar').style.width = `${Math.min(100, (est.usage / est.quota) * 100)}%`; }
+    const p = await navigator.storage?.persisted?.();
+    $('persistBtn').textContent = p ? '🔒 Music is kept safe' : '🔒 Keep my music safe';
+  } catch { /* not supported */ }
+  $('storeLine').textContent = line;
+}
+$('persistBtn').onclick = async () => {
+  try { const ok = await navigator.storage.persist(); say('persistNote', ok ? 'Done: the phone won\'t clear your music to free space.' : 'The phone said no for now. Add the app to your Home Screen and use it a bit, then try again.', 0); storageMeter(); }
+  catch { say('persistNote', 'This browser can\'t lock storage. Keep the app on your Home Screen.'); }
+};
+function renderAcct() {
+  let ses = null; try { ses = JSON.parse(localStorage.getItem('planner-session') || 'null'); } catch { /* none */ }
+  const inn = !!ses?.refresh_token;
+  $('acctLine').textContent = inn ? `Signed in${ses.email ? ` as ${ses.email}` : ''}. Library + playlists sync.` : 'Not signed in: everything still works on this phone.';
+  $('login').hidden = inn;
+  $('acctBtns').innerHTML = inn ? '<button id="syncNow">⟳ Sync now</button><button class="ghost" id="signOut">Sign out</button>' : '';
+}
+$('openSettings').onclick = () => { $('settings').hidden = false; renderAcct(); storageMeter(); renderShadowLine(); };
+$('setClose').onclick = () => { $('settings').hidden = true; };
+$('acctBtns').onclick = async (e) => {
+  if (e.target.id === 'signOut') { localStorage.removeItem('planner-session'); remoteId = null; renderAcct(); say('acctNote', 'Signed out. Your music stays on this phone.'); }
+  if (e.target.id === 'syncNow') { say('acctNote', 'Syncing…', 0); try { await pullRemote(); say('acctNote', 'Synced.'); } catch (err) { say('acctNote', err.message, 0); } }
+};
+$('login').addEventListener('submit', async (e) => {
+  e.preventDefault(); say('acctNote', 'Signing in…', 0);
+  try {
+    const r = await fetch(`${SB}/auth/v1/token?grant_type=password`, { method: 'POST', headers: { apikey: SB_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: $('em').value.trim(), password: $('pw').value }) });
+    const j = await r.json(); if (!r.ok) throw new Error(j.error_description || j.msg || 'sign-in failed');
+    localStorage.setItem('planner-session', JSON.stringify({ access_token: j.access_token, refresh_token: j.refresh_token, expires_at: j.expires_at || Math.floor(Date.now() / 1000) + 3600, email: j.user?.email }));
+    $('pw').value = ''; renderAcct(); say('acctNote', 'Signed in. Syncing your library…', 0);
+    await pullRemote(); say('acctNote', 'Signed in and synced.'); loadTheme();
+  } catch (err) { say('acctNote', `Sign-in: ${err.message}`, 0); }
+});
+
+// ── Shadow remote control ──
+// Shadow's `music` tool writes items "music_cmd" rows; we run the fresh ones and delete them.
+function findTarget(query, kind = 'any') {
+  const q = normQ(query) || norm(query); if (!q) return null;
+  const score = (s) => { s = norm(s); if (!s) return 0; if (s === q) return 4; if (s.startsWith(q)) return 3; if (s.includes(q)) return 2; if (` ${q} `.includes(` ${s} `)) return 2; return q.split(' ').every((w) => s.includes(w)) ? 1 : 0; };
+  const best = (arr, f) => arr.map((x) => [x, score(f(x))]).filter(([, s]) => s).sort((a, b) => b[1] - a[1])[0];
+  if (kind === 'any' || kind === 'playlist') { const p = best(lib.playlists, (x) => x.name); if (p && (kind === 'playlist' || p[1] >= 2)) return { name: p[0].name, ids: p[0].ids }; }
+  if (kind === 'any' || kind === 'song') { const s = best(lib.tracks, (x) => x.title); if (s && (kind === 'song' || s[1] >= 2)) return { name: s[0].title, ids: [s[0].id], song: true }; }
+  if (kind === 'any' || kind === 'artist') { const ids = lib.tracks.filter((t) => score(t.artist) >= 2).map((t) => t.id); if (ids.length) return { name: lib.tracks.find((t) => t.id === ids[0]).artist, ids }; }
+  if (kind === 'any') { const p = best(lib.playlists, (x) => x.name) || null; if (p) return { name: p[0].name, ids: p[0].ids }; const s = best(lib.tracks, (x) => `${x.title} ${x.artist}`); if (s) return { name: s[0].title, ids: [s[0].id], song: true }; }
+  return null;
+}
+async function runCommand(c) {
+  const a = c.action;
+  if (a === 'pause') { act().pause(); return 'Paused'; }
+  if (a === 'resume') { if (!curId) return runCommand({ action: 'play' }); await playNow(); return 'Resumed'; }
+  if (a === 'next') { next(); return 'Skipped'; }
+  if (a === 'previous') { prev(); return 'Went back'; }
+  if (a === 'shuffle_on' || a === 'shuffle_off') { setShuffle(a === 'shuffle_on'); return `Shuffle ${shuffle ? 'on' : 'off'}`; }
+  if (a.startsWith('repeat_')) { setRepeat(a.slice(7)); return `Repeat ${repeat}`; }
+  if (a === 'play') {
+    if (!c.query) { const ids = lib.tracks.filter((t) => t.kind !== 'video').map((t) => t.id); setShuffle(true); await playList(ids, Math.floor(Math.random() * ids.length), 'Everything'); return 'Shuffling everything'; }
+    const hit = findTarget(c.query, c.kind || 'any');
+    if (!hit) return `Nothing called "${c.query}"`;
+    if (c.shuffle) setShuffle(true);
+    await playList(hit.ids, shuffle && !hit.song ? Math.floor(Math.random() * hit.ids.length) : 0, hit.song ? ctxName || 'Library' : hit.name);
+    return `Playing ${hit.name}`;
+  }
+  return `Unknown command ${a}`;
+}
+let polling = false, lastSeen = 0, stateRowId = null;
+async function pollShadow() {
+  if (polling || !signedIn() || !navigator.onLine) return; polling = true;
+  try {
+    const rows = await sdb('GET', 'items?collection=eq.music_cmd&select=id,data,created_at&order=created_at.asc&limit=20');
+    for (const r of rows || []) {
+      await sdb('DELETE', `items?id=eq.${r.id}`).catch(() => {});
+      if (Date.now() - new Date(r.created_at).getTime() > 10 * 60e3) continue;   // stale: don't surprise him later
+      const res = await runCommand(r.data || {}).catch((err) => `Failed: ${err.message}`);
+      say('addNote', `Shadow: ${res}.`); say('playerNote', `Shadow: ${res}.`);
+    }
+    if (Date.now() - lastSeen > 60e3) sendState(true);
+  } catch { /* offline or signed out */ } finally { polling = false; }
+}
+let stateT = null;
+function sendState(now = false) {
+  if (!signedIn()) return;
+  clearTimeout(stateT);
+  stateT = setTimeout(async () => {
+    const t = cur();
+    const data = { playing: !!t && !act().paused, title: t?.title || null, artist: t?.artist || null, kind: t?.kind || null, context: ctxName || null, shuffle, repeat, seenAt: Date.now() };
+    try {
+      if (!stateRowId) { const rows = await sdb('GET', 'items?collection=eq.music_state&select=id&limit=1'); stateRowId = rows?.[0]?.id || null; }
+      if (stateRowId) await sdb('PATCH', `items?id=eq.${stateRowId}`, { data }, 'return=minimal');
+      else { const rows = await sdb('POST', 'items', { collection: 'music_state', data }, 'return=representation'); stateRowId = rows?.[0]?.id || null; }
+      lastSeen = Date.now();
+    } catch { /* offline */ }
+  }, now ? 0 : 1200);
+}
+function renderShadowLine() { $('shadowLine').textContent = signedIn() ? (lastSeen ? `Listening for Shadow · last check-in ${new Date(lastSeen).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'Listening for Shadow.') : 'Sign in above so Shadow can reach this app.'; }
+// Every 4 s while open or playing (a playing app keeps running on the iPhone lock screen)
+setInterval(() => { if (!document.hidden || !act().paused) pollShadow(); }, 4000);
+
+// ── Colors: same engine as the planner, Shadow and Studio ──
+const DEFAULT_THEME = { mode: 'dark', main: '#e8a598', accent: '#ff3a46', highlight: '#8c1c3c' };
+const BUILT_IN = [
+  { name: 'Saints', ...DEFAULT_THEME },
+  { name: 'Arasaka', mode: 'dark', main: '#ff3a46', accent: '#5ef2ff', highlight: '#f4e600' },
+  { name: 'Netwatch', mode: 'dark', main: '#2f7bff', accent: '#5ef2ff', highlight: '#ffffff' },
+  { name: 'Militech', mode: 'dark', main: '#39d353', accent: '#c6ff3a', highlight: '#f4e600' },
+  { name: 'Ultraviolet', mode: 'dark', main: '#b14bff', accent: '#ff4fd8', highlight: '#5ef2ff' },
+  { name: 'Afterlife', mode: 'dark', main: '#ff8a1f', accent: '#ffd23a', highlight: '#ff3a46' },
+  { name: 'Corpo Day', mode: 'light', main: '#e2303c', accent: '#0a8fa3', highlight: '#f4e600' },
+];
+const hexToRgb = (h) => { h = String(h).replace('#', ''); if (h.length === 3) h = h.split('').map((c) => c + c).join(''); const n = parseInt(h, 16) || 0; return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+const rgbToHsl = ([r, g, b]) => { r /= 255; g /= 255; b /= 255; const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2; if (mx === mn) return [0, 0, l * 100]; const d = mx - mn, s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn); const h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; return [h * 60, s * 100, l * 100]; };
+const hsl = (h, s, l) => { s /= 100; l /= 100; const k = (n) => (n + h / 30) % 12, a = s * Math.min(l, 1 - l); const f = (n) => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1)); return [f(0), f(8), f(4)].map((v) => Math.round(v * 255)); };
+const hx = (rgb) => `#${rgb.map((v) => v.toString(16).padStart(2, '0')).join('')}`, trip = (rgb) => rgb.join(', ');
+const capL = (rgb, max) => { const [h, s, l] = rgbToHsl(rgb); return l > max ? hsl(h, s, max) : rgb; };
+const shiftL = (rgb, dl) => { const [h, s, l] = rgbToHsl(rgb); return hsl(h, s, Math.max(0, Math.min(100, l + dl))); };
+function themeVars(t) {
+  const light = t.mode === 'light';
+  let main = hexToRgb(t.main), accent = hexToRgb(t.accent), hi = hexToRgb(t.highlight);
+  if (light) { main = capL(main, 50); accent = capL(accent, 38); hi = capL(hi, 52); }
+  const [h, sRaw] = rgbToHsl(main), s = Math.min(sRaw, 70);
+  const v = light ? { bg: hsl(h, s * .35, 94), surface2: hsl(h, s * .3, 92), border: hsl(h, s * .35, 76), text: hsl(h, s * .4, 12), muted: hsl(h, s * .2, 40), panel: hsl(h, s * .3, 97.5), panelHi: hsl(h, s * .3, 99.5), glow: hsl(h, s * .6, 86), mid: hsl(h, s * .4, 92), shade: hsl(h, s * .3, 62), ink: hsl(h, s * .7, 8), inkMuted: hsl(h, s * .6, 22) }
+    : { bg: hsl(h, s * .85, 3), surface2: hsl(h, s * .8, 8.5), border: hsl(h, s * .7, 19), text: hsl(h, s * .45, 92), muted: hsl(h, s * .2, 55), panel: hsl(h, s * .85, 4.5), panelHi: hsl(h, s * .8, 8.5), glow: hsl(h, s * .9, 13), mid: hsl(h, s * .85, 6), shade: [0, 0, 0], ink: hsl(h, s, 6), inkMuted: hsl(h, s * .9, 17) };
+  return { '--bg': hx(v.bg), '--surface-2': hx(v.surface2), '--border': hx(v.border), '--text': hx(v.text), '--muted': hx(v.muted),
+    '--red': hx(main), '--red-hi': hx(shiftL(main, 16)), '--red-rgb': trip(main), '--red-2': hx(shiftL(main, -8)), '--red-dim': hx(shiftL(main, light ? 12 : -25)), '--red-glow': `rgba(${trip(main)}, ${light ? .22 : .35})`,
+    '--cyan': hx(accent), '--cyan-rgb': trip(accent), '--yellow': hx(hi), '--yellow-rgb': trip(hi), '--yellow-text': light ? hx(capL(hi, 34)) : hx(rgbToHsl(hi)[2] < 45 ? shiftL(hi, 22) : hi), '--on-hi': rgbToHsl(hi)[2] < 55 ? '#f6ecea' : '#140808',
+    '--shade-rgb': trip(v.shade), '--panel-rgb': trip(v.panel), '--panel-hi-rgb': trip(v.panelHi), '--ink': hx(v.ink), '--ink-muted': hx(v.inkMuted), '--bg-glow': hx(v.glow), '--bg-mid': hx(v.mid), 'color-scheme': light ? 'light' : 'dark' };
+}
+const sameTheme = (a, b) => ['mode', 'main', 'accent', 'highlight'].every((k) => String(a?.[k]).toLowerCase() === String(b?.[k]).toLowerCase());
+let settingsCache = null;
+const getSettings = async () => { if (!settingsCache) settingsCache = (await sdb('GET', 'settings?select=data'))?.[0]?.data || {}; return settingsCache; };
+const saveSettings = (p) => { settingsCache = { ...(settingsCache || {}), ...p }; return sdb('POST', 'rpc/patch_settings', { p_patch: p }); };
+let theme = (() => { try { return JSON.parse(localStorage.getItem('music-theme')) || DEFAULT_THEME; } catch { return DEFAULT_THEME; } })();
+function applyTheme(t, save = true) {
+  theme = { ...DEFAULT_THEME, ...t }; const root = document.documentElement, vars = themeVars(theme), isDef = sameTheme(theme, DEFAULT_THEME);
+  for (const [k, val] of Object.entries(vars)) { if (isDef) root.style.removeProperty(k); else root.style.setProperty(k, val); }
+  try { localStorage.setItem('music-theme', JSON.stringify(theme)); if (isDef) localStorage.removeItem('music-theme-vars'); else localStorage.setItem('music-theme-vars', JSON.stringify(vars)); } catch { /* full */ }
+  document.querySelector('meta[name="theme-color"]').setAttribute('content', isDef ? '#030202' : vars['--bg']);
+  if (save && signedIn()) { clearTimeout(applyTheme.t); applyTheme.t = setTimeout(() => saveSettings({ musicTheme: theme }).catch(() => {}), 700); }
+  renderColors();
+}
+const SLOTS = [['main', 'Main', 'Titles, borders, progress'], ['accent', 'Accent', 'Shuffle/repeat on, glow'], ['highlight', 'Highlight', 'Play buttons, notes']];
+const swatch = (t) => `<span class="sw"><i style="background:${t.main}"></i><i style="background:${t.accent}"></i><i style="background:${t.highlight}"></i></span>`;
+function renderColors() {
+  const panel = $('colorsPanel'); if (panel.hidden) return;
+  panel.querySelectorAll('.seg button').forEach((b) => b.classList.toggle('active', b.dataset.mode === theme.mode));
+  const slots = $('slots');
+  if (!slots.children.length) {
+    slots.innerHTML = SLOTS.map(([k, label, hint]) => `<label class="slot"><input type="color" data-k="${k}" aria-label="${label} color"><span><b>${label}</b><small>${hint}</small></span><span class="small" data-hex="${k}"></span></label>`).join('');
+    slots.querySelectorAll('input').forEach((inp) => inp.addEventListener('input', () => applyTheme({ ...theme, [inp.dataset.k]: inp.value })));
+  }
+  slots.querySelectorAll('input').forEach((inp) => { if (document.activeElement !== inp) inp.value = theme[inp.dataset.k]; });
+  slots.querySelectorAll('[data-hex]').forEach((el) => { el.textContent = theme[el.dataset.hex].toUpperCase(); });
+  const mine = settingsCache?.musicThemePresets || [];
+  $('presets').innerHTML = [...BUILT_IN.map((p, i) => ({ ...p, i, built: true })), ...mine.map((p, i) => ({ ...p, i }))].map((p) =>
+    `<button class="${sameTheme(p, theme) ? 'active' : ''}" data-p="${p.built ? 'b' : 'm'}${p.i}">${swatch(p)}${esc(p.name)}${p.built && p.i === 0 ? ' <small>default</small>' : ''}${p.built ? '' : ` <span data-del="${p.i}">×</span>`}</button>`).join('');
+  $('resetColors').hidden = sameTheme(theme, DEFAULT_THEME);
+}
+$('openColors').onclick = async () => { $('colorsPanel').hidden = false; renderColors(); try { await getSettings(); renderColors(); } catch { /* signed out */ } };
+$('closeColors').onclick = () => { $('colorsPanel').hidden = true; };
+document.querySelectorAll('#colorsPanel .seg button').forEach((b) => { b.onclick = () => applyTheme({ ...theme, mode: b.dataset.mode }); });
+$('presets').addEventListener('click', async (e) => {
+  const del = e.target.closest('[data-del]');
+  if (del) { e.stopPropagation(); const list = (settingsCache?.musicThemePresets || []).filter((_, i) => i !== Number(del.dataset.del)); await saveSettings({ musicThemePresets: list }).catch(() => {}); renderColors(); return; }
+  const b = e.target.closest('button[data-p]'); if (!b) return;
+  const id = b.dataset.p, p = id[0] === 'b' ? BUILT_IN[Number(id.slice(1))] : (settingsCache?.musicThemePresets || [])[Number(id.slice(1))];
+  if (p) applyTheme(p);
+});
+$('savePreset').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try { await getSettings(); } catch { say('colorNote', 'Sign in (⚙ Settings) to save presets.'); return; }
+  const list = settingsCache.musicThemePresets || [], name = $('presetName').value.trim() || `Preset ${list.length + 1}`;
+  await saveSettings({ musicThemePresets: [...list.filter((p) => p.name !== name), { name, mode: theme.mode, main: theme.main, accent: theme.accent, highlight: theme.highlight }] }).catch(() => {});
+  $('presetName').value = ''; renderColors(); say('colorNote', `Saved "${name}".`);
+});
+$('resetColors').onclick = () => applyTheme(DEFAULT_THEME);
+async function loadTheme() { try { const st = await getSettings(); if (st.musicTheme && !sameTheme(st.musicTheme, theme)) applyTheme(st.musicTheme, false); } catch { /* signed out */ } }
+
+// Tap outside a sheet to close it
+for (const id of ['trackSheet', 'sleepSheet', 'settings', 'colorsPanel']) $(id).addEventListener('click', (e) => { if (e.target.id === id) e.target.hidden = true; });
+
+// ── Start ──
+$('miniPP').innerHTML = IC.play; $('miniNext').innerHTML = IC.next; $('pp').innerHTML = IC.play; $('next').innerHTML = IC.next; $('prev').innerHTML = IC.prev; $('shuf').innerHTML = IC.shuf; $('rep').innerHTML = IC.rep;
+(async () => {
+  try {
+    lib = { ...lib, ...((await kvGet('lib')) || {}) };
+    onPhone = new Set(await fileKeys());
+    const prefs = (await kvGet('prefs')) || {}; shuffle = !!prefs.shuffle; repeat = prefs.repeat || 'off';
+    await Promise.all(lib.tracks.map(async (t) => { const a = await kvGet(`art:${t.id}`); if (a) arts.set(t.id, a); }));
+  } catch (err) { say('addNote', `Phone storage problem: ${err.message || err}`, 0); }
+  render();
+  if (signedIn()) { pullRemote().catch(() => {}); loadTheme(); pollShadow(); }
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
+window.addEventListener('online', () => { if (signedIn()) pullRemote().catch(() => {}); });
