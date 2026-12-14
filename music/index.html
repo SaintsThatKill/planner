@@ -4,7 +4,7 @@
 <script src="../error-report.js" data-app="Music"></script>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<meta name="theme-color" content="#030202" />
+<meta name="theme-color" content="#0b0406" />
 <title>Saints//Music</title>
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="apple-touch-icon" href="icon-180.png?v=2" />
@@ -17,11 +17,12 @@
 <script>/* apply saved colors before first paint */try{const v=JSON.parse(localStorage.getItem('music-theme-vars')||'null');if(v)for(const k in v)document.documentElement.style.setProperty(k,v[k]);}catch(e){}</script>
 <style>
   :root {
-    --bg: #030202; --bg-glow: #1c0f0d; --bg-mid: #090505; --border: #46302b; --red-dim: #7d5048; --red-2: #d98f80; --surface-2: #140c0b;
-    --text: #f6ecea; --muted: #a8908b; --ink: #1a0b09; --ink-muted: #5a3530; --red-hi: #ffe3da;
-    --red: #e8a598; --cyan: #ff3a46; --yellow: #8c1c3c; --red-glow: rgba(232, 165, 152, 0.35);
-    --red-rgb: 232, 165, 152; --cyan-rgb: 255, 58, 70; --yellow-rgb: 140, 28, 60; --panel-rgb: 8, 5, 10; --panel-hi-rgb: 18, 10, 22;
-    --shade-rgb: 0, 0, 0; --yellow-text: #d24a6c; --on-hi: #f6ecea;
+    /* Planner defaults (Arasaka): same values as the planner's stylesheet */
+    --bg: #0b0406; --surface: #170609; --surface-2: #22090f; --inset: rgba(0, 0, 0, 0.35); --border: #4a1820;
+    --red: #ff3a46; --red-dim: #8f1f2a; --red-glow: rgba(255, 58, 70, 0.35); --red-2: #e2303c; --red-hi: #ff8a91;
+    --text: #f3e3e4; --muted: #a1777c; --muted-2: #75454b; --cyan: #5ef2ff; --yellow: #f4e600; --yellow-text: #f4e600; --on-hi: #140808;
+    --red-rgb: 255, 58, 70; --cyan-rgb: 94, 242, 255; --yellow-rgb: 244, 230, 0; --shade-rgb: 0, 0, 0;
+    --panel-rgb: 18, 5, 9; --panel-hi-rgb: 34, 9, 15; --ink: #1a0508; --ink-muted: #4a0f16; --bg-glow: #3a0c16; --bg-mid: #1a060b;
     --mono: 'Share Tech Mono', ui-monospace, monospace; --body: 'Rajdhani', system-ui, sans-serif;
     --bar-h: 64px;
   }
@@ -43,7 +44,7 @@
   button.primary { background: var(--yellow); border-color: var(--yellow); color: var(--on-hi); font-weight: 700; letter-spacing: .06em; }
   button.ghost { background: none; }
   button.danger { border-color: var(--cyan); color: var(--cyan); }
-  input[type=text], input[type=email], input[type=password], input[type=search], select { width: 100%; background: rgba(0,0,0,.35); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; min-height: 44px; }
+  input[type=text], input[type=email], input[type=password], input[type=search], select { width: 100%; background: var(--inset); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; min-height: 44px; }
   .wrap { max-width: 720px; margin: 0 auto; position: relative; z-index: 2; }
 
   /* header */
@@ -56,6 +57,7 @@
   @keyframes gtx { 0%, 90%, 100% { transform: none; opacity: 0; } 92% { transform: translate(-3px, 1px); opacity: .85; } 95% { transform: translate(3px, -1px); opacity: .85; } }
   .icons { display: flex; gap: 6px; }
   .icons button { min-width: 42px; padding: 6px 8px; }
+  .theme-open { color: var(--cyan); border-color: rgba(var(--cyan-rgb), .45); font: .85rem var(--mono); }
   .sub { font: .72rem var(--mono); color: var(--muted); letter-spacing: .1em; margin: 4px 0 12px; }
 
   .add { display: block; text-align: center; padding: 14px; border: 1px dashed var(--red); border-radius: 14px; color: var(--red); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; background: rgba(var(--red-rgb), .06); cursor: pointer; }
@@ -120,7 +122,7 @@
   #vid { width: 100%; max-height: 52vh; border-radius: 14px; background: #000; }
   .ttl { font: 700 1.35rem var(--body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .art2 { color: var(--muted); font: .85rem var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  input[type=range] { width: 100%; accent-color: var(--red); height: 28px; margin: 10px 0 0; }
+  input[type=range] { width: 100%; accent-color: var(--red); height: 36px; margin: 8px 0 0; touch-action: none; }
   .times { display: flex; justify-content: space-between; font: .72rem var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
   .ctrls { display: flex; justify-content: space-between; align-items: center; margin: 10px 0 6px; }
   .ctrls button { border: 0; background: none; font-size: 1.7rem; min-width: 54px; min-height: 54px; display: grid; place-items: center; color: var(--text); }
@@ -149,7 +151,7 @@
 <div class="wrap">
   <div class="top">
     <h1 class="glitch" data-text="Saints//Music">Saints//Music</h1>
-    <div class="icons"><button id="openColors" aria-label="Colors">🎨</button><button id="openSettings" aria-label="Settings">⚙</button></div>
+    <div class="icons"><button id="openColors" aria-label="Colors" title="Colors" class="theme-open">◐ Colors</button><button id="openSettings" aria-label="Settings">⚙</button></div>
   </div>
   <div class="sub" id="sub">OFFLINE PLAYER · <span id="countLine">—</span></div>
 
@@ -259,6 +261,6 @@
   <button class="linkish" id="resetColors">Back to the default colors</button>
 </div></div>
 
-<script src="app.js?v=3"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

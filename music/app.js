@@ -258,6 +258,7 @@ function startAt(el, s) { if (!s) return; const go = () => { try { el.currentTim
 
 // ── Player ──
 const au = $('au'), vid = $('vid');
+let curBlob = null;
 let queue = [], qi = -1, curUrl = null, curId = null, ctxName = '', watching = false, unlocked = false;
 let shuffle = false, repeat = 'off', sleepAt = 0, sleepEnd = false;
 const act = () => (watching ? vid : au);
@@ -291,7 +292,7 @@ async function playIndex(i, autoplay = true) {
   }
   skipping = 0;
   if (curUrl) URL.revokeObjectURL(curUrl);
-  curUrl = URL.createObjectURL(blob); curId = t.id;
+  curBlob = blob; curUrl = URL.createObjectURL(blob); curId = t.id;
   if (watching && t.kind !== 'video') setWatching(false, true);
   au.src = curUrl; if (watching) vid.src = curUrl;
   startAt(act(), clipStart(t));
@@ -355,6 +356,31 @@ for (const el of [au, vid]) {
   el.addEventListener('loadedmetadata', () => { const t = cur(); if (t && el === act() && Number.isFinite(el.duration) && Math.abs((t.duration || 0) - el.duration) > 1) { t.duration = el.duration; saveLib(false); } });
 }
 
+// Length of the current file: Safari sometimes reports NaN/Infinity for files played from phone storage
+function fullLen(el = act()) {
+  if (Number.isFinite(el.duration) && el.duration > 0) return el.duration;
+  try { if (el.seekable?.length) { const e = el.seekable.end(el.seekable.length - 1); if (Number.isFinite(e) && e > 0) return e; } } catch { /* none yet */ }
+  return cur()?.duration || 0;
+}
+// Jump to a spot (seconds into the file). If Safari ignores the jump, reload the file starting there.
+let seekGen = 0;
+function seekTo(sec) {
+  const el = act(), t = cur(); if (!t || !Number.isFinite(sec)) return;
+  sec = Math.max(0, Math.min(sec, Math.max(0, fullLen(el) - 0.3)));
+  const gen = ++seekGen;
+  try { el.currentTime = sec; } catch { /* checked below */ }
+  tick(true);
+  setTimeout(() => {
+    if (gen !== seekGen || Math.abs(el.currentTime - sec) < 1.5) return;
+    const playing = !el.paused;
+    if (curBlob) { URL.revokeObjectURL(curUrl); curUrl = URL.createObjectURL(curBlob); }
+    el.src = `${curUrl}#t=${sec.toFixed(2)}`;
+    el.addEventListener('loadedmetadata', () => { try { el.currentTime = sec; } catch { /* */ } if (playing) el.play().catch(() => {}); tick(true); }, { once: true });
+    el.load();
+    setTimeout(() => { if (gen === seekGen && Math.abs(el.currentTime - sec) > 1.5) say('playerNote', `This file won't jump (stuck at ${fmtT(el.currentTime - clipStart(t))}). Tell Claude which song.`, 0); }, 2500);
+  }, 450);
+}
+
 // ── Lock screen / Control Center ──
 function setSession(t) {
   if (!('mediaSession' in navigator)) return;
@@ -368,12 +394,12 @@ if ('mediaSession' in navigator) {
   const h = (a, f) => { try { navigator.mediaSession.setActionHandler(a, f); } catch { /* unsupported */ } };
   h('play', () => playNow()); h('pause', () => act().pause());
   h('previoustrack', () => prev()); h('nexttrack', () => next());
-  h('seekto', (e) => { act().currentTime = clipStart(cur()) + e.seekTime; tick(true); });
+  h('seekto', (e) => seekTo(clipStart(cur()) + e.seekTime));
   h('stop', () => act().pause());
 }
 let lastPos = 0;
 function tick(force) {
-  const el = act(), t = cur(), full = el.duration || t?.duration || 0, s = clipStart(t), e = clipEnd(t, full), d = Math.max(0, e - s), p = Math.max(0, (el.currentTime || 0) - s);
+  const el = act(), t = cur(), full = fullLen(el), s = clipStart(t), e = clipEnd(t, full), d = Math.max(0, e - s), p = Math.max(0, (el.currentTime || 0) - s);
   if (t && Number(t.trimEnd) && !el.paused && el.currentTime >= e - 0.12) { clipDone(el); return; }
   if (!seeking) $('seek').value = d ? Math.round((Math.min(p, d) / d) * 1000) : 0;
   $('tNow').textContent = fmtT(p); $('tLeft').textContent = `-${fmtT(Math.max(0, d - p))}`;
@@ -384,9 +410,15 @@ function tick(force) {
   }
 }
 let seeking = false;
-const clipD = () => { const t = cur(); return Math.max(0, clipEnd(t, act().duration) - clipStart(t)); };
-$('seek').addEventListener('input', () => { seeking = true; $('tNow').textContent = fmtT((clipD() * $('seek').value) / 1000); });
-$('seek').addEventListener('change', () => { const d = clipD(); if (d) act().currentTime = clipStart(cur()) + (d * $('seek').value) / 1000; seeking = false; tick(true); });
+const clipD = () => { const t = cur(); return Math.max(0, clipEnd(t, fullLen()) - clipStart(t)); };
+// Scrubber: follow the finger, jump on release (iPhone doesn't always send 'change', so release events count too)
+const seekEl = $('seek');
+const seekStart = () => { seeking = true; };
+const seekMove = () => { seeking = true; $('tNow').textContent = fmtT((clipD() * seekEl.value) / 1000); };
+const seekCommit = () => { if (!seeking) return; seeking = false; const d = clipD(); if (d) seekTo(clipStart(cur()) + (d * seekEl.value) / 1000); };
+seekEl.addEventListener('pointerdown', seekStart); seekEl.addEventListener('touchstart', seekStart, { passive: true });
+seekEl.addEventListener('input', seekMove);
+seekEl.addEventListener('change', seekCommit); seekEl.addEventListener('pointerup', () => setTimeout(seekCommit, 0)); seekEl.addEventListener('touchend', () => setTimeout(seekCommit, 0));
 setInterval(() => { if (sleepAt && Date.now() >= sleepAt) tick(); }, 15000);
 
 // ── Now-playing UI ──
@@ -627,7 +659,7 @@ $('cropReset').onclick = async () => { const t = byId(tsId); t.trimStart = 0; t.
 $('cropTry').onclick = async () => {
   const t = byId(tsId), s = parseTime($('cropStart').value) || 0;
   if (curId !== t.id) { const ids = visibleIds(); await playList(ids.includes(t.id) ? ids : [t.id], ids.includes(t.id) ? ids.indexOf(t.id) : 0, openPl ? lib.playlists.find((x) => x.id === openPl)?.name : tabName()); }
-  act().currentTime = s; playNow(); say('cropNote', `Playing from ${fmtT(s)}.`);
+  seekTo(s); playNow(); say('cropNote', `Playing from ${fmtT(s)}.`);
 };
 
 $('backupAll').onclick = async () => {
@@ -749,16 +781,17 @@ function renderShadowLine() { $('shadowLine').textContent = signedIn() ? (lastSe
 // Every 4 s while open or playing (a playing app keeps running on the iPhone lock screen)
 setInterval(() => { if (!document.hidden || !act().paused) pollShadow(); }, 4000);
 
-// ── Colors: same engine as the planner, Shadow and Studio ──
-const DEFAULT_THEME = { mode: 'dark', main: '#e8a598', accent: '#ff3a46', highlight: '#8c1c3c' };
+// ── Colors: the planner's own colors. Same default (Arasaka red/cyan/yellow), same presets, and the same saved
+// settings (settings.theme + settings.themePresets), so a change in the planner or here shows in both. ──
+const DEFAULT_THEME = { mode: 'dark', main: '#ff3a46', accent: '#5ef2ff', highlight: '#f4e600' };
 const BUILT_IN = [
-  { name: 'Saints', ...DEFAULT_THEME },
-  { name: 'Arasaka', mode: 'dark', main: '#ff3a46', accent: '#5ef2ff', highlight: '#f4e600' },
+  { name: 'Arasaka', ...DEFAULT_THEME },
   { name: 'Netwatch', mode: 'dark', main: '#2f7bff', accent: '#5ef2ff', highlight: '#ffffff' },
   { name: 'Militech', mode: 'dark', main: '#39d353', accent: '#c6ff3a', highlight: '#f4e600' },
   { name: 'Ultraviolet', mode: 'dark', main: '#b14bff', accent: '#ff4fd8', highlight: '#5ef2ff' },
   { name: 'Afterlife', mode: 'dark', main: '#ff8a1f', accent: '#ffd23a', highlight: '#ff3a46' },
   { name: 'Corpo Day', mode: 'light', main: '#e2303c', accent: '#0a8fa3', highlight: '#f4e600' },
+  { name: 'Clean Room', mode: 'light', main: '#2d6cdf', accent: '#0aa39a', highlight: '#ffb800' },
 ];
 const hexToRgb = (h) => { h = String(h).replace('#', ''); if (h.length === 3) h = h.split('').map((c) => c + c).join(''); const n = parseInt(h, 16) || 0; return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
 const rgbToHsl = ([r, g, b]) => { r /= 255; g /= 255; b /= 255; const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2; if (mx === mn) return [0, 0, l * 100]; const d = mx - mn, s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn); const h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; return [h * 60, s * 100, l * 100]; };
@@ -766,32 +799,37 @@ const hsl = (h, s, l) => { s /= 100; l /= 100; const k = (n) => (n + h / 30) % 1
 const hx = (rgb) => `#${rgb.map((v) => v.toString(16).padStart(2, '0')).join('')}`, trip = (rgb) => rgb.join(', ');
 const capL = (rgb, max) => { const [h, s, l] = rgbToHsl(rgb); return l > max ? hsl(h, s, max) : rgb; };
 const shiftL = (rgb, dl) => { const [h, s, l] = rgbToHsl(rgb); return hsl(h, s, Math.max(0, Math.min(100, l + dl))); };
+// Copied from the planner's app/src/theme.js (themeVars) so the shades match exactly
 function themeVars(t) {
   const light = t.mode === 'light';
   let main = hexToRgb(t.main), accent = hexToRgb(t.accent), hi = hexToRgb(t.highlight);
   if (light) { main = capL(main, 50); accent = capL(accent, 38); hi = capL(hi, 52); }
   const [h, sRaw] = rgbToHsl(main), s = Math.min(sRaw, 70);
-  const v = light ? { bg: hsl(h, s * .35, 94), surface2: hsl(h, s * .3, 92), border: hsl(h, s * .35, 76), text: hsl(h, s * .4, 12), muted: hsl(h, s * .2, 40), panel: hsl(h, s * .3, 97.5), panelHi: hsl(h, s * .3, 99.5), glow: hsl(h, s * .6, 86), mid: hsl(h, s * .4, 92), shade: hsl(h, s * .3, 62), ink: hsl(h, s * .7, 8), inkMuted: hsl(h, s * .6, 22) }
-    : { bg: hsl(h, s * .85, 3), surface2: hsl(h, s * .8, 8.5), border: hsl(h, s * .7, 19), text: hsl(h, s * .45, 92), muted: hsl(h, s * .2, 55), panel: hsl(h, s * .85, 4.5), panelHi: hsl(h, s * .8, 8.5), glow: hsl(h, s * .9, 13), mid: hsl(h, s * .85, 6), shade: [0, 0, 0], ink: hsl(h, s, 6), inkMuted: hsl(h, s * .9, 17) };
-  return { '--bg': hx(v.bg), '--surface-2': hx(v.surface2), '--border': hx(v.border), '--text': hx(v.text), '--muted': hx(v.muted),
-    '--red': hx(main), '--red-hi': hx(shiftL(main, 16)), '--red-rgb': trip(main), '--red-2': hx(shiftL(main, -8)), '--red-dim': hx(shiftL(main, light ? 12 : -25)), '--red-glow': `rgba(${trip(main)}, ${light ? .22 : .35})`,
-    '--cyan': hx(accent), '--cyan-rgb': trip(accent), '--yellow': hx(hi), '--yellow-rgb': trip(hi), '--yellow-text': light ? hx(capL(hi, 34)) : hx(rgbToHsl(hi)[2] < 45 ? shiftL(hi, 22) : hi), '--on-hi': rgbToHsl(hi)[2] < 55 ? '#f6ecea' : '#140808',
+  const v = light ? { bg: hsl(h, s * .35, 94), surface: hsl(h, s * .3, 98.5), surface2: hsl(h, s * .3, 92), border: hsl(h, s * .35, 76), text: hsl(h, s * .4, 12), muted: hsl(h, s * .2, 40), muted2: hsl(h, s * .2, 58), panel: hsl(h, s * .3, 97.5), panelHi: hsl(h, s * .3, 99.5), glow: hsl(h, s * .6, 86), mid: hsl(h, s * .4, 92), shade: hsl(h, s * .3, 62), hiRgb: [0, 0, 0], ink: hsl(h, s * .7, 8), inkMuted: hsl(h, s * .6, 22) }
+    : { bg: hsl(h, s * .85, 3), surface: hsl(h, s * .8, 6), surface2: hsl(h, s * .8, 8.5), border: hsl(h, s * .7, 19), text: hsl(h, s * .45, 92), muted: hsl(h, s * .2, 55), muted2: hsl(h, s * .25, 37), panel: hsl(h, s * .85, 4.5), panelHi: hsl(h, s * .8, 8.5), glow: hsl(h, s * .9, 13), mid: hsl(h, s * .85, 6), shade: [0, 0, 0], hiRgb: [255, 255, 255], ink: hsl(h, s, 6), inkMuted: hsl(h, s * .9, 17) };
+  return { '--bg': hx(v.bg), '--surface': hx(v.surface), '--surface-2': hx(v.surface2), '--border': hx(v.border), '--inset': `rgba(${trip(v.shade)}, ${light ? .14 : .35})`,
+    '--text': hx(v.text), '--muted': hx(v.muted), '--muted-2': hx(v.muted2),
+    '--red': hx(main), '--red-rgb': trip(main), '--red-2': hx(shiftL(main, -8)), '--red-dim': hx(shiftL(main, light ? 12 : -25)), '--red-glow': `rgba(${trip(main)}, ${light ? .22 : .35})`, '--red-hi': hx(shiftL(main, 16)),
+    '--cyan': hx(accent), '--cyan-rgb': trip(accent), '--yellow': hx(hi), '--yellow-rgb': trip(hi), '--yellow-text': light ? hx(capL(hi, 34)) : hx(hi),
+    '--on-hi': rgbToHsl(hi)[2] < 55 ? '#f6ecea' : '#140808',
     '--shade-rgb': trip(v.shade), '--panel-rgb': trip(v.panel), '--panel-hi-rgb': trip(v.panelHi), '--ink': hx(v.ink), '--ink-muted': hx(v.inkMuted), '--bg-glow': hx(v.glow), '--bg-mid': hx(v.mid), 'color-scheme': light ? 'light' : 'dark' };
 }
 const sameTheme = (a, b) => ['mode', 'main', 'accent', 'highlight'].every((k) => String(a?.[k]).toLowerCase() === String(b?.[k]).toLowerCase());
 let settingsCache = null;
 const getSettings = async () => { if (!settingsCache) settingsCache = (await sdb('GET', 'settings?select=data'))?.[0]?.data || {}; return settingsCache; };
 const saveSettings = (p) => { settingsCache = { ...(settingsCache || {}), ...p }; return sdb('POST', 'rpc/patch_settings', { p_patch: p }); };
-let theme = (() => { try { return JSON.parse(localStorage.getItem('music-theme')) || DEFAULT_THEME; } catch { return DEFAULT_THEME; } })();
+let theme = (() => { try { return JSON.parse(localStorage.getItem('planner-theme')) || DEFAULT_THEME; } catch { return DEFAULT_THEME; } })();
 function applyTheme(t, save = true) {
-  theme = { ...DEFAULT_THEME, ...t }; const root = document.documentElement, vars = themeVars(theme), isDef = sameTheme(theme, DEFAULT_THEME);
+  theme = { mode: 'dark', ...DEFAULT_THEME, ...t }; theme = { mode: theme.mode, main: theme.main, accent: theme.accent, highlight: theme.highlight };
+  const root = document.documentElement, vars = themeVars(theme), isDef = sameTheme(theme, DEFAULT_THEME);
   for (const [k, val] of Object.entries(vars)) { if (isDef) root.style.removeProperty(k); else root.style.setProperty(k, val); }
-  try { localStorage.setItem('music-theme', JSON.stringify(theme)); if (isDef) localStorage.removeItem('music-theme-vars'); else localStorage.setItem('music-theme-vars', JSON.stringify(vars)); } catch { /* full */ }
-  document.querySelector('meta[name="theme-color"]').setAttribute('content', isDef ? '#030202' : vars['--bg']);
-  if (save && signedIn()) { clearTimeout(applyTheme.t); applyTheme.t = setTimeout(() => saveSettings({ musicTheme: theme }).catch(() => {}), 700); }
+  root.dataset.mode = theme.mode;
+  try { localStorage.setItem('planner-theme', JSON.stringify(theme)); if (isDef) localStorage.removeItem('music-theme-vars'); else localStorage.setItem('music-theme-vars', JSON.stringify(vars)); } catch { /* full */ }
+  document.querySelector('meta[name="theme-color"]').setAttribute('content', isDef ? '#0b0406' : vars['--bg']);
+  if (save && signedIn()) { clearTimeout(applyTheme.t); applyTheme.t = setTimeout(() => saveSettings({ theme }).catch(() => {}), 600); }
   renderColors();
 }
-const SLOTS = [['main', 'Main', 'Titles, borders, progress'], ['accent', 'Accent', 'Shuffle/repeat on, glow'], ['highlight', 'Highlight', 'Play buttons, notes']];
+const SLOTS = [['main', 'Main', 'Title bars, tabs, borders'], ['accent', 'Accent', 'Shuffle/repeat on, glow'], ['highlight', 'Highlight', 'Buttons, selected items']];
 const swatch = (t) => `<span class="sw"><i style="background:${t.main}"></i><i style="background:${t.accent}"></i><i style="background:${t.highlight}"></i></span>`;
 function renderColors() {
   const panel = $('colorsPanel'); if (panel.hidden) return;
@@ -803,7 +841,7 @@ function renderColors() {
   }
   slots.querySelectorAll('input').forEach((inp) => { if (document.activeElement !== inp) inp.value = theme[inp.dataset.k]; });
   slots.querySelectorAll('[data-hex]').forEach((el) => { el.textContent = theme[el.dataset.hex].toUpperCase(); });
-  const mine = settingsCache?.musicThemePresets || [];
+  const mine = settingsCache?.themePresets || [];
   $('presets').innerHTML = [...BUILT_IN.map((p, i) => ({ ...p, i, built: true })), ...mine.map((p, i) => ({ ...p, i }))].map((p) =>
     `<button class="${sameTheme(p, theme) ? 'active' : ''}" data-p="${p.built ? 'b' : 'm'}${p.i}">${swatch(p)}${esc(p.name)}${p.built && p.i === 0 ? ' <small>default</small>' : ''}${p.built ? '' : ` <span data-del="${p.i}">×</span>`}</button>`).join('');
   $('resetColors').hidden = sameTheme(theme, DEFAULT_THEME);
@@ -813,20 +851,23 @@ $('closeColors').onclick = () => { $('colorsPanel').hidden = true; };
 document.querySelectorAll('#colorsPanel .seg button').forEach((b) => { b.onclick = () => applyTheme({ ...theme, mode: b.dataset.mode }); });
 $('presets').addEventListener('click', async (e) => {
   const del = e.target.closest('[data-del]');
-  if (del) { e.stopPropagation(); const list = (settingsCache?.musicThemePresets || []).filter((_, i) => i !== Number(del.dataset.del)); await saveSettings({ musicThemePresets: list }).catch(() => {}); renderColors(); return; }
+  if (del) { e.stopPropagation(); const list = (settingsCache?.themePresets || []).filter((_, i) => i !== Number(del.dataset.del)); await saveSettings({ themePresets: list }).catch(() => {}); renderColors(); return; }
   const b = e.target.closest('button[data-p]'); if (!b) return;
-  const id = b.dataset.p, p = id[0] === 'b' ? BUILT_IN[Number(id.slice(1))] : (settingsCache?.musicThemePresets || [])[Number(id.slice(1))];
+  const id = b.dataset.p, p = id[0] === 'b' ? BUILT_IN[Number(id.slice(1))] : (settingsCache?.themePresets || [])[Number(id.slice(1))];
   if (p) applyTheme(p);
 });
 $('savePreset').addEventListener('submit', async (e) => {
   e.preventDefault();
   try { await getSettings(); } catch { say('colorNote', 'Sign in (⚙ Settings) to save presets.'); return; }
-  const list = settingsCache.musicThemePresets || [], name = $('presetName').value.trim() || `Preset ${list.length + 1}`;
-  await saveSettings({ musicThemePresets: [...list.filter((p) => p.name !== name), { name, mode: theme.mode, main: theme.main, accent: theme.accent, highlight: theme.highlight }] }).catch(() => {});
-  $('presetName').value = ''; renderColors(); say('colorNote', `Saved "${name}".`);
+  const list = settingsCache.themePresets || [], name = $('presetName').value.trim() || `Preset ${list.length + 1}`;
+  await saveSettings({ themePresets: [...list.filter((p) => p.name !== name), { name, mode: theme.mode, main: theme.main, accent: theme.accent, highlight: theme.highlight }] }).catch(() => {});
+  $('presetName').value = ''; renderColors(); say('colorNote', `Saved "${name}" (shows in the planner too).`);
 });
 $('resetColors').onclick = () => applyTheme(DEFAULT_THEME);
-async function loadTheme() { try { const st = await getSettings(); if (st.musicTheme && !sameTheme(st.musicTheme, theme)) applyTheme(st.musicTheme, false); } catch { /* signed out */ } }
+// Follow the planner's colors across devices
+async function loadTheme() { try { settingsCache = null; const st = await getSettings(); if (st.theme && !sameTheme(st.theme, theme)) applyTheme(st.theme, false); } catch { /* signed out */ } }
+document.addEventListener('visibilitychange', () => { if (!document.hidden && signedIn()) loadTheme(); });
+applyTheme(theme, false);
 
 // Tap outside a sheet to close it
 for (const id of ['trackSheet', 'sleepSheet', 'settings', 'colorsPanel']) $(id).addEventListener('click', (e) => { if (e.target.id === id) e.target.hidden = true; });
