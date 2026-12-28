@@ -112,7 +112,11 @@ async function getCloud(full) {
   const token = await plannerToken(); if (!token) throw new Error('Sign in first');
   const r = await fetch(`${SB}/storage/v1/object/authenticated/studio/${enc(full)}`, { headers: { apikey: SB_KEY, Authorization: `Bearer ${token}` } });
   if (!r.ok) throw new Error(`Download failed (${r.status})`);
-  return r.blob();
+  // This request needs a complete object, never a streaming range.
+  if (r.status !== 200 || r.headers.has('Content-Range')) throw new Error('Download incomplete. Try again.');
+  const blob = await r.blob();
+  if (!blob.size) throw new Error('Download empty. Try again.');
+  return blob;
 }
 const delCloud = async (full) => { const token = await plannerToken(); if (!token) return; await fetch(`${SB}/storage/v1/object/studio/${enc(full)}`, { method: 'DELETE', headers: { apikey: SB_KEY, Authorization: `Bearer ${token}` } }).catch(() => {}); };
 
@@ -121,7 +125,7 @@ let remoteId = null, syncT = null;
 const scheduleSync = () => { clearTimeout(syncT); syncT = setTimeout(() => pushRemote().catch(() => {}), 1500); };
 const newer = (a, b) => ((a?.editedAt || 0) >= (b?.editedAt || 0) ? a : b);
 function mergeRemote(r) {
-  const deleted = [...new Set([...(lib.deleted || []), ...(r.deleted || [])])].slice(-800), gone = new Set(deleted);
+  const deleted = [...new Set([...(lib.deleted || []), ...(r.deleted || [])])], gone = new Set(deleted);
   const tr = new Map();
   for (const t of r.tracks || []) if (!gone.has(t.id)) tr.set(t.id, t);
   for (const t of lib.tracks) if (!gone.has(t.id)) { const o = tr.get(t.id); tr.set(t.id, o ? { ...newer(t, o), plays: Math.max(t.plays || 0, o.plays || 0), lastPlayed: Math.max(t.lastPlayed || 0, o.lastPlayed || 0), cloud: t.cloud || o.cloud || null } : t); }
@@ -139,7 +143,7 @@ async function pullRemote() {
 }
 async function pushRemote() {
   if (!signedIn() || !navigator.onLine) return;
-  const data = { tracks: lib.tracks, playlists: lib.playlists, deleted: lib.deleted.slice(-800), updatedAt: Date.now() };
+  const data = { tracks: lib.tracks, playlists: lib.playlists, deleted: [...new Set(lib.deleted)], updatedAt: Date.now() };
   if (remoteId) await sdb('PATCH', `items?id=eq.${remoteId}`, { data }, 'return=minimal');
   else { const rows = await sdb('POST', 'items', { collection: 'music_library', data }, 'return=representation'); remoteId = rows?.[0]?.id || null; }
 }
@@ -1119,7 +1123,7 @@ $('tsActions').onclick = async (e) => {
   const b = e.target.closest('button[data-a]'); if (!b) return; const t = byId(tsId), a = b.dataset.a;
   try {
     if (a === 'backup') { b.disabled = true; await backupOne(t, (f) => say('tsNote', `Uploading… ${Math.round(f * 100)}%`, 0)); say('tsNote', 'Backed up ☁'); openTrack(tsId); say('tsNote', 'Backed up ☁'); }
-    if (a === 'download') { b.disabled = true; await blobFor(t, 'tsNote'); render(); openTrack(tsId); say('tsNote', 'On this phone now.'); storageMeter(); }
+    if (a === 'download') { b.disabled = true; if (!await blobFor(t, 'tsNote')) throw new Error('File unavailable. Reconnect and try again.'); render(); openTrack(tsId); say('tsNote', 'On this phone now.'); storageMeter(); }
     if (a === 'send') {
       if (!b._file) {   // tap 1: get the file ready; tap 2 opens the share sheet (iPhone only allows Share straight from a tap)
         const blob = await fileGet(t.id); if (!blob) throw new Error('Not on this phone.');
@@ -1436,16 +1440,23 @@ $('fxBtn').onclick = () => { if (!(cur()?.kind === 'video' && watching)) { songF
 $('backupAll').onclick = async () => {
   const todo = lib.tracks.filter((t) => !t.cloud && onPhone.has(t.id) && t.size <= CLOUD_MAX);
   if (!signedIn()) return say('cloudNote', 'Sign in first.');
-  if (!todo.length) return say('cloudNote', 'Every song on this phone is already backed up.');
+  const large = lib.tracks.filter(t => !t.cloud && onPhone.has(t.id) && t.size > CLOUD_MAX).length;
+  const skipped = large ? `${large} file(s) over 45 MB remain on this device only.` : '';
+  if (!todo.length) return say('cloudNote', skipped || 'No eligible files need backup.', 0);
+  if (!navigator.onLine) return say('cloudNote', 'Offline. Your files are still on this device.', 0);
   const total = todo.reduce((s, t) => s + t.size, 0); let n = 0;
   for (const t of todo) { try { await backupOne(t, (f) => say('cloudNote', `Backing up ${n + 1} of ${todo.length} (${fmtB(total)} total): ${t.title} ${Math.round(f * 100)}%`, 0)); n++; } catch (err) { say('cloudNote', `${t.title}: ${err.message}`, 0); return; } }
-  say('cloudNote', `Backed up ${n} song${n === 1 ? '' : 's'} (${fmtB(total)}).`, 0);
+  say('cloudNote', `Backed up ${n} file${n === 1 ? '' : 's'} (${fmtB(total)}). ${skipped}`, 0);
 };
 $('restoreAll').onclick = async () => {
+  // Another tab may have added or removed files since startup.
+  try { onPhone = new Set(await fileKeys()); }
+  catch { return say('cloudNote', 'Could not check device storage. Try again.', 0); }
   const todo = lib.tracks.filter((t) => !onPhone.has(t.id) && t.cloud);
-  if (!todo.length) return say('cloudNote', 'Nothing to download: every backed-up song is already here.');
+  if (!todo.length) return say('cloudNote', 'Nothing to download: every backed-up file is already here.');
+  if (!signedIn() || !navigator.onLine) return say('cloudNote', 'Sign in and connect to download your files.', 0);
   let n = 0;
-  for (const t of todo) { try { say('cloudNote', `Downloading ${n + 1} of ${todo.length}: ${t.title}`, 0); await blobFor(t, 'cloudNote'); n++; } catch (err) { say('cloudNote', `${t.title}: ${err.message}`, 0); return; } }
+  for (const t of todo) { try { say('cloudNote', `Downloading ${n + 1} of ${todo.length}: ${t.title}`, 0); if (!await blobFor(t, 'cloudNote')) throw new Error('File unavailable. Reconnect and try again.'); n++; } catch (err) { say('cloudNote', `${t.title}: ${err.message}`, 0); return; } }
   render(); storageMeter(); say('cloudNote', `Downloaded ${n}.`, 0);
 };
 

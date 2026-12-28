@@ -1,7 +1,7 @@
 // Music app: the page itself works offline. Your songs/videos live in the app's own phone storage (IndexedDB), not in this cache.
-const CACHE = 'music-v45';
+const CACHE = 'music-v46';
 // cache: 'reload' on install: never fill a new shell from the browser's HTTP cache (an older index.html would mix versions).
-const SHELL = ['./', './index.html', './app.js?v=44', './look.css?v=1', './look.js?v=1', './importer.js?v=6', './zipImport.js?v=3', './shortcutParse.js?v=1', './manifest.webmanifest?v=4', './icon-192.png?v=4', './icon-512.png?v=4', './icon-180.png?v=4'];
+const SHELL = ['./', './index.html', './app.js?v=46', './look.css?v=1', './look.js?v=1', './importer.js?v=6', './zipImport.js?v=3', './shortcutParse.js?v=1', './manifest.webmanifest?v=4', './icon-192.png?v=4', './icon-512.png?v=4', './icon-180.png?v=4'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(new URL(u, location.href), { cache: 'reload' })))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('music-') && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 // v44: a page asks how many windows of this app are open (it compares that with the tabs holding a "bd-tab:" lock to
