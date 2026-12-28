@@ -1,6 +1,6 @@
 // Offline support: keep the app's files cached so it opens without signal.
 // Data requests to Supabase always go to the network (the app keeps its own copy).
-const CACHE = 'planner-1797243529';
+const CACHE = 'planner-1798426943';
 // Works from any folder (e.g. /planner/ on GitHub Pages)
 const BASE = new URL(self.registration.scope).pathname;
 
@@ -19,6 +19,10 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (req.method !== 'GET' || url.hostname.endsWith('supabase.co')) return;
 
+  // Shadow, Studio, Music and Black Wall look after their own offline copies. Without this, opening one of them saved its
+  // page over the planner's own offline page.
+  if (url.origin === location.origin && /^(shadow|business|music|blackwall|shadow-preview)(\/|$)/.test(url.pathname.slice(BASE.length))) return;
+
   // Built app files have unique names, so a cached copy is always right.
   if (url.origin === location.origin && url.pathname.startsWith(BASE + 'assets/')) {
     e.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((res) => {
@@ -29,8 +33,9 @@ self.addEventListener('fetch', (e) => {
   }
 
   // Everything else (pages, icons, manifest, fonts): network first, cached copy when offline.
+  // Pages always ask the server for the newest copy, so an update shows on the next open.
   e.respondWith(
-    fetch(req).then((res) => {
+    fetch(req.mode === 'navigate' ? new Request(req.url, { cache: 'no-cache', credentials: 'same-origin' }) : req).then((res) => {
       if (res.ok || res.type === 'opaque') {
         const copy = res.clone();
         caches.open(CACHE).then((c) => c.put(req.mode === 'navigate' ? BASE + 'index.html' : req, copy));

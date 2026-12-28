@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-look="shadow" data-page="index">
 <head>
 <script src="../error-report.js" data-app="Shadow"></script>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<meta name="theme-color" content="#030202" />
+<meta name="theme-color" content="#0b0406" />
 <title>Shadow</title>
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="apple-touch-icon" href="icon-180-v2.png?v=2" />
@@ -17,11 +17,11 @@
 <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet" />
 <style>
   :root {
-    --bg: #030202; --bg-glow: #1c0f0d; --bg-mid: #090505; --border: #46302b; --red-dim: #7d5048; --red-2: #d98f80; --surface-2: #140c0b;
-    --text: #f6ecea; --muted: #a8908b; --ink: #1a0b09; --ink-muted: #5a3530; --red-hi: #ffe3da;
-    --red: #e8a598; --cyan: #ff3a46; --yellow: #8c1c3c; --violet: #b14bff; --red-glow: rgba(232, 165, 152, 0.35);
-    --red-rgb: 232, 165, 152; --cyan-rgb: 255, 58, 70; --yellow-rgb: 140, 28, 60; --panel-rgb: 8, 5, 10; --panel-hi-rgb: 18, 10, 22;
-    --shade-rgb: 0, 0, 0; --yellow-text: #d24a6c; --on-hi: #f6ecea;
+    --bg: #0b0406; --surface: #170609; --bg-glow: #3a0c14; --bg-mid: #14060a; --border: #4a1820; --red-dim: #8f1f2a; --red-2: #e8323e; --surface-2: #22090f;
+    --text: #f3e3e4; --muted: #a1777c; --ink: #1a0508; --ink-muted: #5a1a22; --red-hi: #ff8a92;
+    --red: #ff3a46; --cyan: #5ef2ff; --yellow: #f4e600; --violet: #b14bff; --red-glow: rgba(255, 58, 70, 0.35);
+    --red-rgb: 255, 58, 70; --cyan-rgb: 94, 242, 255; --yellow-rgb: 244, 230, 0; --panel-rgb: 18, 5, 9; --panel-hi-rgb: 34, 9, 15;
+    --shade-rgb: 0, 0, 0; --yellow-text: #f4e600; --on-hi: #1a0508;
     --mono: 'Share Tech Mono', ui-monospace, monospace; --body: 'Rajdhani', system-ui, sans-serif;
   }
   * { box-sizing: border-box; }
@@ -153,6 +153,16 @@
   .typebar button { padding: 9px 12px; }
   .appr .no { background: transparent; }
   .appr .d { font-size: .8rem; color: var(--muted); }
+  .appr .ap-msg { color: var(--yellow-text); }
+  /* App approvals (relay proposal, ?relayApprovals=1 only): reuses the Approvals card look */
+  #relayCard[hidden] { display: none; }
+  #relayCard .appr { border-bottom: 1px dashed rgba(255,255,255,.07); align-items: flex-start; }
+  #relayCard .appr:last-child { border-bottom: 0; }
+  #relayCard .appr > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+  #relayCard .rl-acts { display: flex; gap: 6px; flex: none; }
+  #relayCard .rl-out.done { color: #3fd28a; } #relayCard .rl-out.failed { color: #ff3a46; } #relayCard .rl-out.expired { color: var(--yellow-text); }
+  #relayCard .rl-msg { color: var(--yellow-text); }
+  #relayCard .h3 { font: .65rem var(--mono); letter-spacing: .14em; color: var(--muted); text-transform: uppercase; margin: 10px 0 2px; }
   .topr { display: flex; align-items: center; gap: 6px; }
   button.ico { padding: 5px 9px; font-size: .95rem; letter-spacing: 0; clip-path: none; background: rgba(var(--panel-rgb), .85); }
   .overlay { position: fixed; inset: 0; z-index: 500; background: rgba(0,0,0,.6); display: flex; align-items: flex-start; justify-content: center; padding: calc(env(safe-area-inset-top) + 20px) 12px 20px; overflow-y: auto; }
@@ -200,6 +210,7 @@
   .note { text-align: center; font: .7rem var(--mono); color: var(--muted); margin-top: 16px; }
 </style>
 <script>/* apply saved colors before first paint */try{const v=JSON.parse(localStorage.getItem('shadow-theme-vars')||'null');if(v)for(const k in v)document.documentElement.style.setProperty(k,v[k]);}catch(e){}</script>
+<link rel="stylesheet" href="./look.css?v=1" /><script defer src="./look.js?v=1"></script>
 </head>
 <body>
   <div class="boot-screen" id="boot" role="status" aria-live="polite">
@@ -246,6 +257,12 @@
       <h2>Approvals <span id="apprN">0 waiting</span></h2>
       <div id="approvals"><div class="t">Nothing waiting.</div></div>
       <div class="t" style="margin-top:6px">Nothing changes until you approve it.</div>
+    </div>
+
+    <div class="card" id="relayCard" hidden>
+      <h2>App approvals <span id="relayN">0 waiting</span></h2>
+      <div id="relayList"><div class="t">Nothing waiting.</div></div>
+      <div class="t" style="margin-top:6px">Shadow only asks. Nothing reaches your apps until you approve it.</div>
     </div>
 
     <div class="card wide">
@@ -682,7 +699,7 @@ async function speak(text, thenListen = true) {
     if (!player) unlockAudio();
     const r = await fetch(`${SHADOW_API.replace(/\/$/, '')}/shadow/tts`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ text }) });
     if (!r.ok) { let m = ''; try { m = (await r.json()).error || ''; } catch { /* no body */ }
-      if (r.status === 402) { localStorage.setItem('shadow-voice-out', new Date().toLocaleDateString('en-CA')); voiceNote('Johnny V2 is out of ElevenLabs credits. Using the phone voice.'); return speakLocal(text, thenListen); }
+      if (r.status === 402) { try { localStorage.setItem('shadow-voice-out', new Date().toLocaleDateString('en-CA')); } catch { /* storage full: still fall back below */ } voiceNote('Johnny V2 is out of ElevenLabs credits. Using the phone voice.'); return speakLocal(text, thenListen); }
       throw new Error(`voice ${r.status} ${m}`); }
     const bytes = await r.arrayBuffer();
     if (me !== speakSeq) return;
@@ -817,9 +834,14 @@ let emptyTries = 0, ptt = null;
 let outdoor = localStorage.getItem('shadow-outdoor') === '1';
 function showOutdoor() { const b = document.getElementById('outdoorBtn'); if (!b) return; b.classList.toggle('on', outdoor); b.setAttribute('aria-pressed', String(outdoor)); b.textContent = `🌬 Outdoor mode: ${outdoor ? 'on · hold Talk to speak' : 'off'}`; }
 // Voice: Johnny V2 (ElevenLabs) by default; tap to switch to the phone's own voice (free) and back
-const phoneVoice = () => localStorage.getItem('shadow-voice-pick') === 'phone';
+let voicePick = null;   // this visit's pick when the phone's storage is full and can't save it
+const phoneVoice = () => (voicePick ?? (() => { try { return localStorage.getItem('shadow-voice-pick'); } catch { return null; } })()) === 'phone';
 function showVoice() { const b = document.getElementById('voiceBtn'); if (b) { b.textContent = phoneVoice() ? '🔊 Voice: phone (free)' : '🔊 Voice: Johnny V2'; b.classList.toggle('on', !phoneVoice()); } }
-document.getElementById('voiceBtn').onclick = () => { localStorage.setItem('shadow-voice-pick', phoneVoice() ? 'johnny' : 'phone'); showVoice(); };
+document.getElementById('voiceBtn').onclick = () => {
+  const next = phoneVoice() ? 'johnny' : 'phone';
+  try { localStorage.setItem('shadow-voice-pick', next); voicePick = null; } catch { voicePick = next; voiceNote('Phone storage is full, so this voice choice only lasts until Shadow is closed.'); }
+  showVoice();
+};
 showVoice();
 document.getElementById('outdoorBtn').onclick = () => { outdoor = !outdoor; localStorage.setItem('shadow-outdoor', outdoor ? '1' : '0'); showOutdoor(); };
 showOutdoor();
@@ -1048,7 +1070,7 @@ async function loadFeed() {
     const needsYou = f.approvals.filter((a) => a.status === 'waiting' || a.status === 'ready').length;
     document.getElementById('apprN').textContent = `${needsYou} need you`;
     document.getElementById('approvals').innerHTML = f.approvals.length
-      ? f.approvals.map((a) => `<div class="appr"><span>${a.kind === 'upgrade' ? '<span class="tag tu">UPGRADE</span>' : ''}${esc(a.title)}<div class="d">${a.asked ? `You asked: “${esc(a.asked)}”. ` : ''}${esc(a.result || a.detail || '')}</div><div class="d st">${STEP[a.status] || esc(a.status)}</div></span><span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">${acts(a)}</span></div>`).join('')
+      ? f.approvals.map((a) => `<div class="appr"><span>${a.kind === 'upgrade' ? '<span class="tag tu">UPGRADE</span>' : ''}${esc(a.title)}<div class="d">${a.asked ? `You asked: “${esc(a.asked)}”. ` : ''}${esc(a.result || a.detail || '')}</div><div class="d st">${STEP[a.status] || esc(a.status)}</div>${apprNote(a, STEP[a.status] || a.status)}</span><span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">${acts(a)}</span></div>`).join('')
       : '<div class="t">Nothing waiting.</div>';
     const rem = snap.reminders || [];
     const t12 = (hm) => { const [h, m] = hm.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
@@ -1083,18 +1105,144 @@ async function loadFeed() {
   }
   finally { feedBusy = false; window.shadowReady && window.shadowReady(); }
 }
+// A tap that didn't get through says so under its row (and in the status line) until the feed shows what the server has.
+const apprMsg = new Map();   // id -> { note, step (row's step line when tapped), unsure (sent, but no answer came back) }
+function apprNote(a, step) {
+  const m = apprMsg.get(a.id); if (!m) return '';
+  if (m.unsure) {   // the feed answered: it now says whether the tap landed
+    if (step !== m.step) { apprMsg.delete(a.id); return ''; }
+    apprMsg.set(a.id, { ...m, unsure: false, note: 'The server has no answer from you on this yet. Tap again if you still want it.' });
+  }
+  return `<div class="d ap-msg" role="status">${esc(apprMsg.get(a.id).note)}</div>`;
+}
 document.getElementById('approvals').addEventListener('click', async (ev) => {
   const b = ev.target.closest('button[data-id]'); if (!b) return;
   b.disabled = true;
+  const id = b.dataset.id, step = b.closest('.appr')?.querySelector('.st')?.textContent, label = b.textContent.trim();
+  let sent = false, msg = null;
   try {
     const token = await plannerToken();
-    await fetch(`${SHADOW_API.replace(/\/$/, '')}/shadow/approval`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ id: b.dataset.id, decision: b.dataset.d }) });
-  } finally { loadFeed(); }
+    if (!token) { msg = { note: `Sign in below first. Your “${label}” was not sent.` }; document.getElementById('vlogin').hidden = false; return; }
+    sent = true;
+    const r = await fetch(`${SHADOW_API.replace(/\/$/, '')}/shadow/approval`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ id, decision: b.dataset.d }) });
+    if (!r.ok) msg = { note: `The server didn't take your “${label}” (${r.status}). Nothing changed. Try again.` };
+  } catch {
+    msg = sent ? { note: `No answer from the server (no signal?), so your “${label}” may not have gone through. Check this row once you're back online before tapping again.`, unsure: true }
+      : { note: `Couldn't reach the server. Your “${label}” was not sent. Try again.` };
+  } finally {
+    if (msg) {
+      apprMsg.set(id, { ...msg, step });
+      voiceNote(msg.note);
+      const row = b.closest('.appr'); if (row) { let m = row.querySelector('.ap-msg'); if (!m) { m = document.createElement('div'); m.className = 'd ap-msg'; m.setAttribute('role', 'status'); row.firstElementChild.appendChild(m); } m.textContent = msg.note; }
+    } else apprMsg.delete(id);
+    if (!msg?.unsure) b.disabled = false;   // unsure: the button waits for the feed's answer (the row is redrawn then)
+    loadFeed();
+  }
 });
 loadFeed();
 setInterval(() => { if (document.visibilityState === 'visible') loadFeed(); }, 30000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') loadFeed(); });
 document.getElementById('vlogin').addEventListener('submit', () => setTimeout(loadFeed, 1500));
+
+// ── App approvals: Shadow's requests to other apps (cross-app relay, #43) ──
+// PROPOSAL, off unless the page is opened with ?relayApprovals=1 (owner decision I). Lists what waits for Saint in
+// /shadow/relay/feed with Approve / Deny, then each command's real outcome as the relay recorded it.
+const RELAY_UI = new URLSearchParams(location.search).get('relayApprovals') === '1';
+const relayMsg = new Map();   // id -> note shown under the tapped button until the next answer
+// Ids whose Approve/Deny went out but no reply came back: the server may have recorded it. Until the feed says what it
+// has, the row says the outcome is unknown (never "Nothing was sent", which would invite a second tap).
+const relayUnsure = new Set();
+const RELAY_APP = { blackwall: 'Black Wall', video: 'Video Creator', planner: 'Planner', music: 'Music' };
+const mins = (ms) => Math.max(0, Math.ceil(ms / 60000));
+function relayWhat(c) {
+  const app = RELAY_APP[c.to] || c.to;
+  if (c.kind === 'session.stop') return `Stop the ${esc(app)} paper session${c.sessionId ? ` <span class="t">${esc(c.sessionId)}</span>` : ''}`;
+  return `${esc(c.kind)} → ${esc(app)}`;
+}
+function relayOutcome(c) {
+  const app = RELAY_APP[c.to] || c.to;
+  switch (c.state) {
+    case 'awaiting approval': return ['st', `Needs your OK. Expires in ${mins(c.expiresAt - Date.now())} min.`];
+    // Approved by another account (the owner changed since): never sent to this one, so don't promise a pickup.
+    case 'ready': return c.otherAccount ? ['expired', `Approved from another account, so it won't be sent from this one. Runs out in ${mins(c.expiresAt - Date.now())} min.`]
+      : ['st', `Approved. Waiting for ${app} to pick it up (${mins(c.expiresAt - Date.now())} min left).`];
+    case 'delivered': return ['st', `${app} has it. Waiting for it to confirm.`];
+    case 'done': return ['done', `Done: ${c.result || 'confirmed'}.`];
+    // Refused only on a retry after a crash: the first delivery never answered and may have stopped it.
+    case 'failed': return c.unconfirmed ? ['expired', `Not confirmed. ${app} got it before a restart and may have run it, then said: ${c.result || 'could not do it'}. Check ${app}.`]
+      : ['failed', `Failed: ${c.result || `${app} could not do it`}.`];
+    case 'rejected': return ['', 'Denied. Nothing was sent.'];
+    case 'expired': return ['expired', c.taken ? `Expired. ${app} took it but never confirmed: check ${app}.`
+      : c.decidedAt ? `Expired before ${app} picked it up. Nothing ran.` : 'Expired before you answered. Nothing was sent.'];
+    default: return ['', esc(c.state)];
+  }
+}
+function relayRow(c) {
+  const [cls, text] = relayOutcome(c), wait = c.state === 'awaiting approval', note = relayMsg.get(c.id);
+  return `<div class="appr" data-rid="${esc(c.id)}"><span>${relayWhat(c)}${c.reason ? `<div class="d">Shadow: “${esc(c.reason)}”</div>` : ''}`
+    + `<div class="d rl-out ${cls}">${esc(text)}</div>${note ? `<div class="d rl-msg" role="status">${esc(note)}</div>` : ''}</span>`
+    + (wait ? `<span class="rl-acts"><button class="yes" data-rid="${esc(c.id)}" data-ok="1">Approve</button><button class="no" data-rid="${esc(c.id)}" data-ok="0">Deny</button></span>` : '')
+    + '</div>';
+}
+let relayBusy = false;
+async function loadRelay() {
+  if (!RELAY_UI || relayBusy) return; relayBusy = true;
+  const list = document.getElementById('relayList'), n = document.getElementById('relayN');
+  try {
+    const token = await plannerToken();
+    if (!token) { list.innerHTML = '<div class="t">Sign in below to see what Shadow is asking for.</div>'; return; }
+    const r = await fetch(`${SHADOW_API.replace(/\/$/, '')}/shadow/relay/feed`, { headers: { Authorization: `Bearer ${token}` } });
+    if (r.status === 404) { n.textContent = 'off'; list.innerHTML = '<div class="t">The app relay is off on the server. Nothing to approve.</div>'; return; }
+    if (r.status === 401) { n.textContent = ''; list.innerHTML = '<div class="t">Sign in again to see app approvals.</div>'; document.getElementById('vlogin').hidden = false; return; }
+    if (r.status === 403) { n.textContent = ''; list.innerHTML = '<div class="t">This account isn\'t the owner of the app relay. Nothing to approve here.</div>'; return; }
+    if (!r.ok) throw new Error(`relay ${r.status}`);
+    const f = await r.json(), cmds = f.commands || [];
+    for (const id of relayUnsure) {   // the feed now says whether the lost reply's decision landed
+      const c = cmds.find((x) => x.id === id); relayUnsure.delete(id);
+      if (c?.state === 'awaiting approval') relayMsg.set(id, 'The server has no answer from you on this yet. Tap again if you still want it.');
+      else relayMsg.delete(id);   // decided (or gone): the outcome line above is the server's own record
+    }
+    const waiting = cmds.filter((c) => c.state === 'awaiting approval'), rest = cmds.filter((c) => c.state !== 'awaiting approval').slice(0, 6);
+    n.textContent = `${waiting.length} waiting`;
+    list.innerHTML = (waiting.length ? waiting.map(relayRow).join('') : '<div class="t">Nothing waiting.</div>')
+      + (rest.length ? `<div class="h3">What happened</div>${rest.map(relayRow).join('')}` : '')
+      + ((f.paused || []).length ? `<div class="t" style="margin-top:6px">Paused by you: ${esc(f.paused.map((p) => RELAY_APP[p.replace('app:', '')] || p.replace('app:', '')).join(', '))}.</div>` : '');
+  } catch (e) {
+    list.innerHTML = `<div class="t">Can't reach the relay right now (${esc(e.message)}). Retrying.</div>`;
+  } finally { relayBusy = false; }
+}
+if (RELAY_UI) {
+  document.getElementById('relayCard').hidden = false;
+  document.getElementById('relayList').addEventListener('click', async (ev) => {
+    const b = ev.target.closest('button[data-rid]'); if (!b) return;
+    const id = b.dataset.rid, row = b.closest('.appr');
+    row.querySelectorAll('button').forEach((x) => { x.disabled = true; });
+    const show = (t) => { relayMsg.set(id, t); let m = row.querySelector('.rl-msg'); if (!m) { m = document.createElement('div'); m.className = 'd rl-msg'; m.setAttribute('role', 'status'); row.firstElementChild.appendChild(m); } m.textContent = t; };
+    show(b.dataset.ok === '1' ? 'Approving…' : 'Denying…');
+    let sent = false;
+    try {
+      const token = await plannerToken();
+      if (!token) { show('Sign in below first.'); document.getElementById('vlogin').hidden = false; return; }
+      sent = true;
+      const r = await fetch(`${SHADOW_API.replace(/\/$/, '')}/shadow/relay/decide`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ id, approve: b.dataset.ok === '1' }) });
+      const j = await r.json().catch(() => ({}));
+      relayUnsure.delete(id);
+      if (r.ok) relayMsg.delete(id);
+      else if (r.status === 401 || (r.status === 403 && j.hint)) { show(j.hint || 'Sign in again, then tap again.'); document.getElementById('vlogin').hidden = false; }
+      else if (j.reason === 'expired') show('Too late: it expired. Ask Shadow again if you still want it.');
+      else if (j.reason === 'nothing to decide') show('Already answered, or it is gone.');
+      else show(j.reason || j.error || `Not sent (${r.status}).`);
+    } catch {
+      if (!sent) show("Can't reach the server. Nothing was sent. Try again.");
+      else { relayUnsure.add(id); show("No answer from the server, so it may already have your answer. Checking… don't tap again until this row updates."); }
+    }
+    finally { if (!relayUnsure.has(id)) row.querySelectorAll('button').forEach((x) => { x.disabled = false; }); loadRelay(); }   // unsure: buttons wait for the feed's answer
+  });
+  loadRelay();
+  setInterval(() => { if (document.visibilityState === 'visible') loadRelay(); }, 15000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') loadRelay(); });
+  document.getElementById('vlogin').addEventListener('submit', () => setTimeout(loadRelay, 1500));
+}
 
 // ── Supabase as Saint (for settings and notification sign-up) ──
 const SB = 'https://jqxwcpaupnofrkekytwy.supabase.co', SB_KEY = 'sb_publishable_MLQde35CyY1kRCBNNVFW0g_1FMxO4bg';
@@ -1109,11 +1257,11 @@ async function getSettings() { if (!settingsCache) settingsCache = (await sdb('G
 async function saveSettings(patch) { settingsCache = { ...(settingsCache || {}), ...patch }; return sdb('POST', 'rpc/patch_settings', { p_patch: patch }); }
 
 // ── Colors: same engine as the planner (main, accent, highlight + dark/light); Shadow's default is black with magenta and cyan ──
-const DEFAULT_THEME = { mode: 'dark', main: '#e8a598', accent: '#ff3a46', highlight: '#8c1c3c' };
-const OLD_DEFAULTS = [{ mode: 'dark', main: '#e8a598', accent: '#ff3a46', highlight: '#ff2bd6' }, { mode: 'dark', main: '#5ef2ff', accent: '#ff3a46', highlight: '#ff2bd6' }, { mode: 'dark', main: '#ff2bd6', accent: '#5ef2ff', highlight: '#f4e600' }, { mode: 'dark', main: '#5ef2ff', accent: '#ff2bd6', highlight: '#f4e600' }]; // earlier defaults: treat as the new one
+const DEFAULT_THEME = { mode: 'dark', main: '#ff3a46', accent: '#5ef2ff', highlight: '#f4e600' };
+const OLD_DEFAULTS = [{ mode: 'dark', main: '#e8a598', accent: '#ff3a46', highlight: '#8c1c3c' }, { mode: 'dark', main: '#e8a598', accent: '#ff3a46', highlight: '#ff2bd6' }, { mode: 'dark', main: '#5ef2ff', accent: '#ff3a46', highlight: '#ff2bd6' }, { mode: 'dark', main: '#ff2bd6', accent: '#5ef2ff', highlight: '#f4e600' }, { mode: 'dark', main: '#5ef2ff', accent: '#ff2bd6', highlight: '#f4e600' }]; // earlier defaults: treat as the new one
 const BUILT_IN = [
-  { name: 'Shadow', ...DEFAULT_THEME },
-  { name: 'Arasaka', mode: 'dark', main: '#ff3a46', accent: '#5ef2ff', highlight: '#f4e600' },
+  { name: 'Arasaka', ...DEFAULT_THEME },
+  { name: 'Old Shadow', mode: 'dark', main: '#e8a598', accent: '#ff3a46', highlight: '#8c1c3d' },
   { name: 'Netwatch', mode: 'dark', main: '#2f7bff', accent: '#5ef2ff', highlight: '#ffffff' },
   { name: 'Militech', mode: 'dark', main: '#39d353', accent: '#c6ff3a', highlight: '#f4e600' },
   { name: 'Ultraviolet', mode: 'dark', main: '#b14bff', accent: '#ff4fd8', highlight: '#5ef2ff' },
@@ -1144,7 +1292,7 @@ function applyTheme(t, save = true) {
   theme = { ...DEFAULT_THEME, ...t }; if (OLD_DEFAULTS.some((o) => sameTheme(theme, o))) theme = { ...DEFAULT_THEME }; const root = document.documentElement, vars = themeVars(theme), isDef = sameTheme(theme, DEFAULT_THEME);
   for (const [k, val] of Object.entries(vars)) { if (isDef) root.style.removeProperty(k); else root.style.setProperty(k, val); }
   try { localStorage.setItem('shadow-theme', JSON.stringify(theme)); if (isDef) localStorage.removeItem('shadow-theme-vars'); else localStorage.setItem('shadow-theme-vars', JSON.stringify(vars)); } catch { /* full */ }
-  document.querySelector('meta[name="theme-color"]').setAttribute('content', isDef ? '#030202' : vars['--bg']);
+  document.querySelector('meta[name="theme-color"]').setAttribute('content', isDef ? '#0b0406' : vars['--bg']);
   if (save) { clearTimeout(applyTheme.t); applyTheme.t = setTimeout(() => saveSettings({ shadowTheme: theme }).catch(() => {}), 700); }
   renderColors();
 }
@@ -1162,7 +1310,7 @@ function renderColors() {
   slots.querySelectorAll('[data-hex]').forEach((el) => { el.textContent = theme[el.dataset.hex].toUpperCase(); });
   const mine = settingsCache?.shadowThemePresets || [];
   document.getElementById('presets').innerHTML = [...BUILT_IN.map((p, i) => ({ ...p, i, built: true })), ...mine.map((p, i) => ({ ...p, i }))].map((p) =>
-    `<button class="${sameTheme(p, theme) ? 'active' : ''}" data-p="${p.built ? 'b' : 'm'}${p.i}">${swatch(p)}${esc(p.name)}${p.name === 'Shadow' && p.built ? ' <small>default</small>' : ''}${p.built ? '' : ' <span data-del="' + p.i + '">×</span>'}</button>`).join('');
+    `<button class="${sameTheme(p, theme) ? 'active' : ''}" data-p="${p.built ? 'b' : 'm'}${p.i}">${swatch(p)}${esc(p.name)}${p.name === 'Arasaka' && p.built ? ' <small>default</small>' : ''}${p.built ? '' : ' <span data-del="' + p.i + '">×</span>'}</button>`).join('');
   document.getElementById('resetColors').hidden = sameTheme(theme, DEFAULT_THEME);
 }
 document.getElementById('openColors').onclick = async () => { document.getElementById('colorsPanel').hidden = false; renderColors(); try { await getSettings(); renderColors(); } catch { /* signed out */ } };

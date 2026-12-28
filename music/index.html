@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-look="brain-dance" data-page="index">
 <head>
 <script src="../error-report.js" data-app="Music"></script>
 <meta charset="UTF-8" />
@@ -63,6 +63,9 @@
 
   .add { display: block; text-align: center; padding: 14px; border: 1px dashed var(--red); border-radius: 14px; color: var(--red); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; background: rgba(var(--red-rgb), .06); cursor: pointer; }
   .add input { display: none; }
+  #linkOpen, #clipPaste { width: 100%; margin-top: 8px; }
+  #linkSheet .btns button.on { border-color: var(--red); color: var(--red); background: rgba(var(--red-rgb), .12); }
+  #linkSheet label { display: flex; gap: 10px; align-items: center; margin: 8px 0; }
   .note { font: .78rem/1.4 var(--mono); color: var(--yellow-text); min-height: 1.2em; margin: 6px 2px 10px; }
 
   .tabs { display: flex; gap: 6px; overflow-x: auto; margin: 4px 0 10px; scrollbar-width: none; }
@@ -170,8 +173,9 @@
   .linkish { background: none; border: 0; color: var(--muted); text-decoration: underline; padding: 6px 0; min-height: 0; }
   .playbar { display: flex; gap: 6px; margin: 6px 0 10px; } .playbar button { flex: 1; }
 </style>
+<link rel="stylesheet" href="./look.css?v=1" /><script defer src="./look.js?v=1"></script>
 </head>
-<body>
+<body><div class="boot-screen" id="lookBoot" role="status"><img class="boot-logo" src="icon-192.png?v=4" alt=""><div class="boot-title glitch" data-text="Jacking Into Braindance">Jacking Into Braindance</div><div class="boot-bar"><div></div></div><div class="boot-pct mono">0%</div><div class="boot-log mono"></div></div><script>(function(){var b=document.getElementById('lookBoot'),L=['BOOT // BRAINDANCE', 'LOADING TRACK LIBRARY', 'TUNING GLITCH FX', 'SYNCING PLAYLISTS', 'PLAYBACK READY'],seen=window.__booted;try{seen=seen||sessionStorage.getItem('booted')}catch(e){}if(seen)return b.remove();window.__booted=1;try{sessionStorage.setItem('booted','1')}catch(e){}var t0=performance.now(),bar=b.querySelector('.boot-bar div'),pc=b.querySelector('.boot-pct'),log=b.querySelector('.boot-log'),n=0;(function tick(){if(!b.isConnected)return;var t=Math.min((performance.now()-t0)/2300,1),p=1-Math.pow(1-t,2),k=Math.min(L.length,1+Math.floor(p*L.length));bar.style.width=Math.max(4,p*100)+'%';pc.textContent=Math.round(p*100)+'%';if(k!==n||p>=1){n=k;log.innerHTML=L.slice(0,k).map(function(x,i){return '<div>&gt; '+x+' '+(i<k-1||p>=1?'<span class="neon">OK</span>':'<span class="blink">\u25ae</span>')+'</div>'}).join('')}if(p>=1){setTimeout(function(){b.classList.add('leaving')},200);setTimeout(function(){b.remove()},800);return}requestAnimationFrame(tick)})()})()</script>
 <div class="wrap">
   <div class="top">
     <h1 class="glitch" data-text="Saints//Music">Saints//Music</h1>
@@ -179,8 +183,11 @@
   </div>
   <div class="sub" id="sub">OFFLINE PLAYER · <span id="countLine">—</span></div>
 
-  <label class="add">＋ Add music &amp; videos<input type="file" id="pick" multiple accept="audio/*,video/*,.mp3,.m4a,.aac,.wav,.flac,.mp4,.mov,.m4v"></label>
+  <label class="add">＋ Add music &amp; videos<input type="file" id="pick" multiple accept="audio/*,video/*,.mp3,.m4a,.aac,.wav,.flac,.mp4,.mov,.m4v,.zip,application/zip"></label>
+  <button id="linkOpen" class="ghost">🔗 Import from link</button>
+  <button id="clipPaste" class="ghost">📋 Paste from Shortcut</button>
   <div class="note" id="addNote" role="status"></div>
+  <button id="zipStop" type="button" hidden>Stop unzipping</button>
 
   <div class="tabs" id="tabs"><button data-tab="songs">Songs</button><button data-tab="videos">Videos</button><button data-tab="playlists">Playlists</button><button data-tab="recent">Recent</button></div>
   <input type="search" class="search" id="q" placeholder="Search title or artist" autocomplete="off">
@@ -249,6 +256,17 @@
   <div class="note" id="sleepNote" role="status"></div>
 </div></div>
 
+<div class="sheet" id="linkSheet" hidden><div class="card" role="dialog" aria-label="Import from link">
+  <h2>Import from link <button id="linkClose">Done</button></h2>
+  <input type="text" id="linkUrl" inputmode="url" placeholder="Paste a direct link or Brain Dance shortcut file" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <div class="btns" id="linkAs"><button data-as="audio" class="on">Song</button><button data-as="video">Video</button></div>
+  <label><input type="checkbox" id="linkRights"> I own this file or I'm licensed to download it</label>
+  <label id="linkMine" hidden><input type="checkbox" id="linkMineBox"> Always for files from my own “Add to Brain Dance” shortcut (📋 then imports straight away)</label>
+  <div class="btns"><button id="linkGo" class="primary">Import</button><button id="linkStop" class="ghost" hidden>Cancel</button></div>
+  <div class="note" id="linkNote" role="status"></div>
+  <div class="note">Works with direct file links (MP3, M4A, AAC, WAV, FLAC, MP4, MOV) from sites that allow it. YouTube, TikTok and Instagram pages can’t be imported here. Paste a page link for other ways to save your media.</div>
+</div></div>
+
 <!-- settings -->
 <div class="sheet" id="settings" hidden><div class="card" role="dialog" aria-label="Settings">
   <h2>Settings <button id="setClose">Done</button></h2>
@@ -274,6 +292,7 @@
   <div class="lbl">Shadow</div>
   <div class="small">Say "play my gym playlist", "skip", "pause the music" or "what's playing" to Shadow. Commands run while this app is open or playing.</div>
   <div class="small" id="shadowLine" style="margin-top:4px"></div>
+  <div class="small" id="soundCheckLine" style="margin-top:14px" hidden><a href="seekcheck.html" style="color:inherit">🔊 Seeking sound check (test build)</a></div>
   <div class="small" style="margin-top:14px;opacity:.6">Saints//Music v17</div>
 </div></div>
 
@@ -291,6 +310,6 @@
 </div></div>
 
 <input type="file" id="plCoverPick" accept="image/*" hidden>
-<script src="app.js?v=17"></script>
+<script src="app.js?v=44"></script>
 </body>
 </html>

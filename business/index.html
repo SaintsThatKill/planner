@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-look="print-studio" data-page="index">
 <head>
 <script src="../error-report.js" data-app="Studio"></script>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<meta name="theme-color" content="#030202" />
+<meta name="theme-color" content="#0b0406" />
 <title>Saints//Studio</title>
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="apple-touch-icon" href="icon-180.png?v=1" />
@@ -16,11 +16,11 @@
 <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet" />
 <style>
   :root {
-    --bg: #030202; --bg-glow: #1c0f0d; --bg-mid: #090505; --border: #46302b; --red-dim: #7d5048; --red-2: #d98f80; --surface-2: #140c0b;
-    --text: #f6ecea; --muted: #a8908b; --ink: #1a0b09; --ink-muted: #5a3530; --red-hi: #ffe3da;
-    --red: #e8a598; --cyan: #ff3a46; --yellow: #8c1c3c; --violet: #b14bff; --red-glow: rgba(232, 165, 152, 0.35);
-    --red-rgb: 232, 165, 152; --cyan-rgb: 255, 58, 70; --yellow-rgb: 140, 28, 60; --panel-rgb: 8, 5, 10; --panel-hi-rgb: 18, 10, 22;
-    --shade-rgb: 0, 0, 0; --yellow-text: #d24a6c; --on-hi: #f6ecea;
+    --bg: #0b0406; --surface: #170609; --bg-glow: #3a0c14; --bg-mid: #14060a; --border: #4a1820; --red-dim: #8f1f2a; --red-2: #e8323e; --surface-2: #22090f;
+    --text: #f3e3e4; --muted: #a1777c; --ink: #1a0508; --ink-muted: #5a1a22; --red-hi: #ff8a92;
+    --red: #ff3a46; --cyan: #5ef2ff; --yellow: #f4e600; --violet: #b14bff; --red-glow: rgba(255, 58, 70, 0.35);
+    --red-rgb: 255, 58, 70; --cyan-rgb: 94, 242, 255; --yellow-rgb: 244, 230, 0; --panel-rgb: 18, 5, 9; --panel-hi-rgb: 34, 9, 15;
+    --shade-rgb: 0, 0, 0; --yellow-text: #f4e600; --on-hi: #1a0508;
     --mono: 'Share Tech Mono', ui-monospace, monospace; --body: 'Rajdhani', system-ui, sans-serif;
   }
   * { box-sizing: border-box; }
@@ -316,6 +316,7 @@
   @media (max-width: 430px) { .idea { grid-template-columns: 1fr; } .idea img { width: 100%; height: auto; aspect-ratio: 1; } }
   #login { display: grid; gap: 8px; max-width: 320px; margin: 12px auto; } #login[hidden] { display: none; }
 </style>
+<link rel="stylesheet" href="./look.css?v=1" /><script defer src="./look.js?v=1"></script>
 </head>
 <body>
   <div class="boot-screen" id="boot" role="status">
@@ -323,6 +324,7 @@
     <div class="boot-title glitch" data-text="Firing Up The Studio"><span class="flowtext">Firing Up The Studio</span></div>
     <div class="boot-bar"><div id="bootBar"></div></div>
     <div class="boot-pct" id="bootPct">0%</div>
+    <div class="boot-log" id="bootLog"></div>
   </div>
   <div class="wrap">
     <div class="top"><h1 class="glitch" data-text="Saints//Studio"><span class="flowtext">Saints//Studio</span></h1><div class="sys"><a href="../" style="color:var(--muted);font-size:.7rem">PLANNER</a> · <a href="../shadow/" style="color:var(--muted);font-size:.7rem">SHADOW</a></div></div>
@@ -606,7 +608,7 @@
   </div>
 <script>
 (() => { const el = document.getElementById('boot'), bar = document.getElementById('bootBar'), pct = document.getElementById('bootPct'); let ready = false; window.bizReady = () => { ready = true; }; const t0 = performance.now();
-  const tick = (now) => { const t = now - t0; if (t > 7000) ready = true; const e = 1 - Math.pow(1 - Math.min(t / 1800, 1), 2), p = ready ? e : Math.min(e, 0.92); bar.style.width = `${Math.max(4, p * 100)}%`; pct.textContent = `${Math.round(p * 100)}%`; if (p >= 1) { setTimeout(() => el.classList.add('leaving'), 150); setTimeout(() => el.remove(), 750); return; } requestAnimationFrame(tick); };
+  const tick = (now) => { const t = now - t0; if (t > 7000) ready = true; const e = 1 - Math.pow(1 - Math.min(t / 1800, 1), 2), p = ready ? e : Math.min(e, 0.92); bar.style.width = `${Math.max(4, p * 100)}%`; pct.textContent = `${Math.round(p * 100)}%`; const L = ['BOOT // PRINT STUDIO', 'WARMING UP THE PRINTERS', 'LOADING STL LIBRARY', 'SYNCING ORDERS', 'STUDIO READY'], k = Math.min(L.length, 1 + Math.floor(p * L.length)); document.getElementById('bootLog').innerHTML = L.slice(0, k).map((x, i) => `<div>&gt; ${x} ${i < k - 1 || p >= 1 ? '<span class="neon">OK</span>' : '<span class="blink">▮</span>'}</div>`).join(''); if (p >= 1) { setTimeout(() => el.classList.add('leaving'), 150); setTimeout(() => el.remove(), 750); return; } requestAnimationFrame(tick); };
   requestAnimationFrame(tick); })();
 </script>
 <script src="zip.js?v=1"></script>

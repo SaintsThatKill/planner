@@ -48,7 +48,24 @@ let onPhone = new Set();
 const arts = new Map();   // track id → JPEG data URL (on the phone; custom covers also go to the backup)
 const plArts = new Map(); // playlist id → cover
 const byId = (id) => lib.tracks.find((t) => t.id === id);
-async function saveLib(sync = true) { await kvPut('lib', lib); if (sync) scheduleSync(); }
+// v41: other tabs of this address hear about each library save and merge it in, so neither overwrites the other.
+const libChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('saints-music-lib') : null;
+async function saveLib(sync = true) {
+  // v43: never save a track this tab added whose file is gone; once saved, its import marker is no longer needed.
+  await pruneVanished().catch(() => {});
+  const listed = new Set(lib.tracks.map((t) => t.id));
+  await kvPut('lib', lib);
+  for (const id of [...journaled]) if (listed.has(id)) { journaled.delete(id); kvDel(`pending:${id}`).catch(() => {}); }
+  try { libChannel?.postMessage('lib'); } catch { /* closed */ } if (sync) scheduleSync();
+}
+async function libFromOtherTabs() {
+  const disk = await kvGet('lib');
+  if (!disk) { onPhone = new Set(await fileKeys()); if (await pruneVanished().catch(() => 0)) render(); return; }
+  mergeRemote(disk); onPhone = new Set(await fileKeys()); await pruneVanished().catch(() => {});
+  await Promise.all(lib.tracks.filter((t) => !arts.has(t.id)).map(async (t) => { const a = await kvGet(`art:${t.id}`).catch(() => null); if (a) arts.set(t.id, a); }));
+  render();
+}
+if (libChannel) libChannel.onmessage = () => { libFromOtherTabs().catch(() => {}); };
 
 // ── Login (shared with the planner/Studio/Shadow) ──
 async function plannerToken() {
@@ -209,7 +226,65 @@ async function storeBlob(id, f) {
     await filePut(id, new Blob([await f.arrayBuffer()], { type: f.type }));
   }
 }
-async function importFiles(files) {
+async function importFiles(files) { return enqueueImport(files); }
+async function enqueueImport(files, cancelled = null) {
+  // All four entry points share this tab's library. Keep the duplicate
+  // check, blob and final index write together even across slow probes.
+  const batch = Array.from(files);
+  const next = importTail.then(() => cancelled?.() ? null : withImportLock(() => commitImport(batch)));
+  // The caller still receives the failure. Later batches can repair the
+  // index without rewriting blobs already present on this phone.
+  importTail = next.then(() => {}, () => {});
+  return next;
+}
+let importTail = Promise.resolve();
+// Until the index commits, allow a fresh paste to retry the library save.
+// commitImport still sees the local blob and will not write it again.
+const pendingIndex = new Set();
+// v41: a new track's file is written before its library entry. A kv marker "pending:<id>" covers that gap, so a page
+// closed in between leaves nothing startup can't clean up (reconcileFiles). Markers go once the library save lands.
+const journaled = new Set();
+// v43: a marker also names the tab that wrote it, and every tab holds a Web Lock "bd-tab:<its id>" while it is open, so
+// startup cleanup can tell a crashed or closed tab's file (no lock: remove it) from a live tab's file whose library save
+// failed and may still be retried (lock held: leave it). Needs navigator.locks.query; without it markers carry no owner.
+const TAB_ID = crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+const TAB_LOCK = `bd-tab:${TAB_ID}`;
+let tabLock = null;
+const canOwn = () => !!(navigator.locks?.request && navigator.locks?.query);
+function holdTab() {
+  if (!canOwn()) return Promise.resolve(false);
+  return tabLock || (tabLock = new Promise((granted) => {
+    navigator.locks.request(TAB_LOCK, () => { granted(true); return new Promise(() => {}); })
+      .catch(() => { tabLock = null; granted(false); });
+  }));
+}
+const heldLocks = async () => new Set(((await navigator.locks.query()).held || []).map((l) => l.name));
+// Back from a suspension (Safari may drop a frozen page's locks): take this tab's lock again.
+async function retakeTab() {
+  if (!tabLock || !canOwn()) return;
+  try { if (!(await heldLocks()).has(TAB_LOCK)) { tabLock = null; await holdTab(); } } catch { /* keep going */ }
+}
+async function journalAdd(id, f) {
+  const owner = (await holdTab()) ? TAB_ID : undefined;
+  await kvPut(`pending:${id}`, { fileName: f.name, size: f.size, at: Date.now(), owner }); journaled.add(id);
+}
+// v43: a track this tab added but has not saved yet, whose file is no longer on the phone (removed while this page was
+// suspended without its lock, or by an older version's cleanup): stop listing it, so it is never shown or saved fileless.
+async function pruneVanished() {
+  const ids = [...journaled].filter((id) => pendingIndex.has(id)); if (!ids.length) return 0;
+  const have = new Set(await fileKeys()), gone = new Set(ids.filter((id) => !have.has(id)));
+  if (!gone.size) return 0;
+  for (const id of gone) { journaled.delete(id); pendingIndex.delete(id); onPhone.delete(id); arts.delete(id); kvDel(`pending:${id}`).catch(() => {}); kvDel(`art:${id}`).catch(() => {}); }
+  lib = { ...lib, tracks: lib.tracks.filter((t) => !gone.has(t.id) || t.cloud), playlists: lib.playlists.map((p) => ((p.ids || []).some((i) => gone.has(i)) ? { ...p, ids: p.ids.filter((i) => !gone.has(i)) } : p)) };
+  return gone.size;
+}
+async function journalClear() { const ids = [...journaled]; journaled.clear(); await Promise.all(ids.map((id) => kvDel(`pending:${id}`).catch(() => {}))); }
+// One import at a time across this address's tabs, starting from the newest saved library; startup cleanup
+// skips while another tab holds it.
+const withImportLock = (fn) => navigator.locks?.request
+  ? navigator.locks.request('bd-import', async () => { await libFromOtherTabs().catch(() => {}); return fn(); })
+  : fn();
+async function commitImport(files) {
   let ok = 0, skip = 0, fail = 0; const note = $('addNote');
   try { if (navigator.storage?.persist) navigator.storage.persist(); } catch { /* optional */ }
   for (const [i, f] of files.entries()) {
@@ -226,19 +301,302 @@ async function importFiles(files) {
       }
       const probe = await probeMedia(f, kind);
       art = art || probe.frame;
+      if (!same) await journalAdd(id, f);
       await storeBlob(id, f);
+      pendingIndex.add(id);
       onPhone.add(id);
-      if (art) { arts.set(id, art); await kvPut(`art:${id}`, art); }
-      if (same) Object.assign(same, { duration: same.duration || probe.duration });
+      if (art) {
+        // A failed thumbnail cache write must not orphan the media blob.
+        try { await kvPut(`art:${id}`, art); arts.set(id, art); }
+        catch { /* keep the track with its default artwork */ }
+      }
+      // Look the track up again: a sync or another tab may have replaced lib.tracks during the awaits above.
+      const live = lib.tracks.find((t) => t.id === id);
+      if (live) { if (!live.duration) live.duration = probe.duration; }
       else lib.tracks.unshift({ id, title, artist, album, kind, mime: f.type || '', size: f.size, duration: probe.duration, fileName: f.name, addedAt: Date.now(), editedAt: Date.now(), cloud: null, plays: 0, lastPlayed: 0 });
       ok++;
-      if (ok % 5 === 0) { await saveLib(false); render(); }
-    } catch (err) { fail++; say(note, `Couldn't add ${f.name}: ${err.message || err}`, 0); await new Promise((r) => setTimeout(r, 1200)); }
+      if (ok % 5 === 0) {
+        // The mandatory final save below confirms the whole batch.
+        try { await saveLib(false); pendingIndex.clear(); await journalClear(); } catch { continue; }
+        render();
+      }
+    } catch (err) { fail++; say(note, `Couldn't add ${f.name}: ${err?.message || err || 'this phone could not save it'}`, 0); await new Promise((r) => setTimeout(r, 1200)); }
   }
-  await saveLib(); render(); storageMeter();
+  await saveLib(); pendingIndex.clear(); await journalClear(); render(); storageMeter();
   say(note, `Added ${ok}${skip ? ` · ${skip} already on this phone` : ''}${fail ? ` · ${fail} failed` : ''}.`, 9000);
+  return { saved: ok, existing: skip, saveFailed: fail };
 }
-$('pick').addEventListener('change', (e) => { const files = [...e.target.files]; e.target.value = ''; if (files.length) importFiles(files); });
+$('pick').addEventListener('change', async (e) => {
+  const files = [...e.target.files]; e.target.value = '';
+  const zips = files.filter((f) => /\.zip$/i.test(f.name) || /zip/.test(f.type)), rest = files.filter((f) => !zips.includes(f));
+  if (zips.length && albumJob) {
+    say($('addNote'), 'An album import is running. Select these files again when it finishes.', 0);
+    return;
+  }
+  const job = zips.length ? { stopped: false } : null;
+  if (job) { albumJob = job; $('zipStop').hidden = false; }
+  try {
+    if (rest.length) {
+      try { await importFiles(rest); }
+      catch {
+        say($('addNote'), 'Save incomplete. Check free space and select the files again to retry.', 0);
+        return;
+      }
+    }
+    for (const z of zips) {
+      if (job.stopped) break;
+      const more = await importAlbumZip(z, job);
+      if (job.unconfirmed) return;
+      if (!more) break;
+    }
+    if (job?.stopped) say($('addNote'), 'Album import stopped. Completed saves were kept.', 9000);
+  } finally {
+    if (job) { albumJob = null; $('zipStop').hidden = true; }
+  }
+});
+// Album .zip: one cancellation boundary for the whole selection, including
+// tracks waiting behind a different importer. Never interrupt a blob/index commit.
+let albumJob = null;
+async function importAlbumZip(zip, job) {
+  const note = $('addNote'), stopped = () => job.stopped;
+  let zi; try { zi = await import('./zipImport.js?v=3'); } catch { say(note, "Couldn't load the zip reader. Check the connection once, then try again.", 9000); return false; }
+  if (stopped()) return false;
+  if (typeof DecompressionStream !== 'function') { say(note, 'This iPhone version cannot unzip here. Unzip it in Files, then use ＋ Add.', 9000); return false; }
+  let cancelledInQueue = false;
+  try {
+    const r = await zi.importZip(zip, { confirmSaves: true, importOne: f => enqueueImport([f], () => {
+      cancelledInQueue = stopped();
+      return cancelledInQueue;
+    }), progress: t => say(note, t, 0), shouldStop: stopped });
+    if (r.unconfirmed && !cancelledInQueue) {
+      job.unconfirmed = true;
+      say(note, zi.zipSummary(r, zip.name), 0);
+      return false;
+    }
+    if (!stopped()) say(note, zi.zipSummary(r, zip.name), 12000);
+    return !r.stopped;
+  } catch (err) { say(note, `Couldn't read ${zip.name}: ${err.message || err}`, 9000); return true; }
+}
+$('zipStop').addEventListener('click', () => { if (albumJob) albumJob.stopped = true; });
+
+// Import from link: authorized direct files only, saved through the same importFiles() as ＋ Add.
+// YouTube, TikTok and Instagram links are unsupported and get their official route; nothing bypasses a platform's restrictions.
+// The flow lives in importer.js (createLinkController) so it can be tested; this only wires the existing sheet and buttons.
+// Can this Safari window keep files? Private Browsing refuses Blobs in IndexedDB. Uses its own throwaway database, never the library.
+const canKeepFiles = () => new Promise((ok) => {
+  let r; try { r = indexedDB.open('bd-link-check', 1); } catch { return ok(false); }
+  r.onupgradeneeded = () => r.result.createObjectStore('t');
+  r.onerror = () => ok(false);
+  r.onsuccess = () => { const db = r.result; let t; try { t = db.transaction('t', 'readwrite'); t.objectStore('t').put(new Blob([new Uint8Array(1)]), 'x'); } catch { db.close(); return ok(false); }
+    const end = (v) => { db.close(); try { indexedDB.deleteDatabase('bd-link-check'); } catch { /* ignore */ } ok(v); };
+    t.oncomplete = () => end(true); t.onerror = t.onabort = () => end(false); };
+});
+// Does the downloaded file actually play here, with the track the choice needs? (probeMedia resolves on error, so it can't tell.)
+const verifyPlayable = (file, { as, fromVideo }) => new Promise((ok) => {
+  const el = document.createElement(as === 'video' || fromVideo ? 'video' : 'audio'), url = URL.createObjectURL(file);
+  let done = false; const end = (v) => { if (done) return; done = true; clearTimeout(tm); el.removeAttribute('src'); el.load(); URL.revokeObjectURL(url); ok(v); };
+  const tm = setTimeout(() => end({ ok: false, reason: "this file doesn't play on this phone" }), 15000);
+  el.preload = 'metadata'; el.muted = true; el.playsInline = true;
+  el.onerror = () => end({ ok: false, reason: "this file doesn't play on this phone" });
+  el.onloadedmetadata = () => {
+    if (!(Number.isFinite(el.duration) && el.duration > 0)) return end({ ok: false, reason: "this file doesn't play on this phone" });
+    if (as === 'video' && !el.videoWidth) return end({ ok: false, reason: 'it has no video picture. Choose Song' });
+    if (fromVideo && el.audioTracks && el.audioTracks.length === 0) return end({ ok: false, reason: 'this video has no sound' });
+    end({ ok: true });
+  };
+  el.src = url; try { el.load(); } catch { /* some iPhones need an explicit load() to read metadata */ }
+});
+const libHas = (f) => lib.tracks.some((t) => t.fileName === f.name && t.size === f.size && onPhone.has(t.id) && !pendingIndex.has(t.id));
+let linkAs = 'audio', linkLoadCancel = null, linkAttempt = 0, linkCtl = null, linkSession = 0, linkRunning = false;
+// A failed dynamic import can be cached by URL. Give manual retries a fresh URL.
+// Only the controller is retained. A cancelled or late module cannot start a download.
+const linkLoad = async () => {
+  const suffix = linkAttempt++ ? '&retry=' + linkAttempt : '';
+  let timer;
+  const interrupted = new Promise((_, reject) => {
+    linkLoadCancel = () => reject(new Error('Import stopped'));
+    timer = setTimeout(() => reject(new Error('Importer took too long to load. Try again')), 15000);
+  });
+  try { return await Promise.race([import('./importer.js?v=6' + suffix), interrupted]); }
+  finally { clearTimeout(timer); linkLoadCancel = null; }
+};
+// Never silent: while the sheet is open, any uncaught error is shown in it.
+const linkShowError = (m) => { if (!$('linkSheet').hidden) say($('linkNote'), `Error: ${String(m || 'unknown').slice(0, 140)}`, 0); };
+window.addEventListener('error', (e) => linkShowError(e.message));
+window.addEventListener('unhandledrejection', (e) => linkShowError(e.reason?.message || e.reason));
+const linkSaving = 'Saving to your library… (this step can’t be stopped)';
+const linkReset = () => { $('linkRights').checked = false; };
+$('linkOpen').onclick = () => { $('linkSheet').hidden = false; };
+// Local handoff only on explicit paste. Never put the payload in a field, URL or log.
+let stagedMedia = null;
+const discardMedia = () => {
+  if (stagedMedia || stagedMulti) $('linkUrl').value = '';
+  stagedMulti = null;
+  stagedMedia = null;
+  $('linkMine').hidden = true;
+};
+$('linkUrl').addEventListener('input', () => { clipGen++; stagedMedia = null; stagedMulti = null; linkReset(); });
+$('linkUrl').addEventListener('paste', e => {
+  const text = e.clipboardData?.getData('text/plain');
+  clipGen++;                             // a manual paste supersedes any 📋 read still pending
+  if (!text?.startsWith('BD1|')) return; // normal link paste
+  e.preventDefault();
+  stageShortcut(text);   // may be async for several files; the single-file path stays synchronous
+});
+// Shared by the paste above and the 📋 Paste from Shortcut button. Returns true when a file is staged.
+let stagedMulti = null;   // v35 pilot: several files from one Shortcut run (one line = old single-file path below)
+function stageShortcut(text) {
+  if (text.trim().split(/\r\n|\n|\r/).filter((l) => l.trim()).length > 1) return stageMulti(text);
+  if (linkRunning) { say($('linkNote'), 'Finish the current import first.', 0); return false; }
+  linkReset();
+  discardMedia();
+  $('linkUrl').value = '';
+  const limit = 8 * 1024 * 1024;
+  const fail = () => { say($('linkNote'), 'Use ＋ Add for large or invalid files. Shortcut limit is 8 MiB.', 0); return false; };
+  const split = text.indexOf('|', 4);
+  if (split < 5 || split > 204 || text.length > 205 + 4 * Math.ceil(limit / 3)) return fail();
+  const name = text.slice(4, split);
+  if (/[\\/\x00-\x1f]/.test(name) || !/\.(mp3|mp4)$/i.test(name)) return fail();
+  const data = text.slice(split + 1).trim();
+  if (!data || data.length % 4 || data.length > 4 * Math.ceil(limit / 3)) return fail();
+  try {
+    const raw = atob(data);
+    if (!raw.length || raw.length > limit) return fail();
+    const bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+    const video = /\.mp4$/i.test(name);
+    stagedMedia = new File([bytes], name, { type: video ? 'video/mp4' : 'audio/mpeg' });
+    $('linkUrl').value = name;
+    document.querySelector('#linkAs [data-as="' + (video ? 'video' : 'audio') + '"]').click();
+    $('linkMine').hidden = false;
+    say($('linkNote'), 'File ready. Confirm your rights and tap Import.', 0);
+    return true;
+  } catch { discardMedia(); return fail(); }
+}
+async function stageMulti(text) {
+  const generation = clipGen;
+  if (linkRunning) { say($('linkNote'), 'Finish the current import first.', 0); return false; }
+  linkReset(); discardMedia(); $('linkUrl').value = '';
+  let sp; try { sp = await import('./shortcutParse.js?v=1'); } catch { if (generation !== clipGen || linkRunning) return false; say($('linkNote'), "Couldn't load the multi-file reader. Try again.", 0); return false; }
+  if (generation !== clipGen || linkRunning) return false;
+  const r = sp.parseShortcut(text, { has: libHas });
+  if (!r.files.length) { say($('linkNote'), r.dupes && !r.errors.length ? `All ${r.dupes} files are already in your library.` : `Nothing to add. ${sp.shortcutSummary(r)}`, 0); return false; }
+  stagedMulti = r; $('linkUrl').value = `${r.files.length} files from Shortcut`;
+  $('linkMine').hidden = false;
+  const bits = [r.errors.length && `${r.errors.length} skipped (line ${r.errors.map((e) => e.line).join(', ')})`, r.dupes && `${r.dupes} already in library`].filter(Boolean).join(' · ');
+  say($('linkNote'), `${r.files.length} files ready${bits ? ' · ' + bits : ''}. Confirm your rights and tap Import.`, 0);
+  return true;
+}
+// 📋 Paste from Shortcut: reads the clipboard only on this tap (iOS asks with its own Paste button), never in the
+// background. If the owner chose "always" for their own Shortcut's files, the import starts straight away.
+let shortcutTrust = false, clipGen = 0;   // clipGen: only the newest 📋 tap may open, stage or import (Codex #36)
+kvGet('shortcutTrust').then((v) => { shortcutTrust = v === true; }).catch(() => {});
+$('clipPaste').onclick = () => {
+  if (linkRunning) return say($('linkNote'), 'Finish the current import first.', 0);
+  // A failed or empty new clipboard read must never leave an old batch armed.
+  if (stagedMedia || stagedMulti) { discardMedia(); linkReset(); }
+  const open = () => { $('linkSheet').hidden = false; };
+  if (!navigator.clipboard?.readText) { open(); return say($('linkNote'), 'This browser can’t read the clipboard here. Long-press the box above and tap Paste.', 0); }
+  const my = ++clipGen, live = () => my === clipGen;   // a newer tap, a manual paste/typing or closing the sheet wins
+  navigator.clipboard.readText().then(async (text) => {
+    if (!live()) return;
+    open();
+    if (!text?.startsWith('BD1|')) return say($('linkNote'), 'No Brain Dance file on the clipboard. Share a song or video to “Add to Brain Dance” first (it stays for 2 minutes).', 0);
+    if (!(await stageShortcut(text)) || !live()) return;
+    $('linkMineBox').checked = shortcutTrust;
+    if (shortcutTrust && live() && !$('linkSheet').hidden) { $('linkRights').checked = true; $('linkGo').click(); }
+  }).catch(() => { if (!live()) return; open(); say($('linkNote'), 'Paste wasn’t allowed. Tap 📋 again and choose Paste, or long-press the box above and tap Paste.', 0); });
+};
+$('linkMineBox').onchange = () => {
+  shortcutTrust = $('linkMineBox').checked; kvPut('shortcutTrust', shortcutTrust).catch(() => {});
+  if (shortcutTrust && (stagedMedia || stagedMulti)) $('linkRights').checked = true;
+};
+$('linkClose').onclick = () => { clipGen++; linkSession++; linkLoadCancel?.(); linkCtl?.cancel(); linkReset(); discardMedia(); $('linkSheet').hidden = true; };
+$('linkStop').onclick = () => {
+  if (linkCtl?.saving()) return say($('linkNote'), linkSaving, 0);
+  clipGen++; linkSession++; linkLoadCancel?.(); linkCtl?.cancel(); linkReset(); $('linkStop').hidden = true; say($('linkNote'), 'Cancelled. Nothing was saved.', 0);
+};
+document.querySelectorAll('#linkAs button').forEach((b) => { b.onclick = () => { linkAs = b.dataset.as; document.querySelectorAll('#linkAs button').forEach((x) => x.classList.toggle('on', x === b)); }; });
+// Check each file before committing the batch. Closing or replacing the sheet
+// cancels preflight. Once the shared saver starts it must finish its library write.
+async function saveShortcutBatch(batch, session) {
+  const current = () => session === linkSession && stagedMulti === batch;
+  const note = $('linkNote'), ready = [], rejected = [];
+  try {
+    if (!(await canKeepFiles())) {
+      if (current()) say(note, 'Storage unavailable. Use a regular Safari tab and check free space before retrying.', 0);
+      return;
+    }
+    for (const file of batch.files) {
+      if (!current()) return;
+      say(note, `Checking ${ready.length + rejected.length + 1} of ${batch.files.length}…`, 0);
+      // Recheck duplicates in importFiles too, including files added during preflight.
+      if (libHas(file)) { ready.push(file); continue; }
+      const check = await verifyPlayable(file, { as: file.type === 'video/mp4' ? 'video' : 'audio' });
+      (check.ok ? ready : rejected).push(file);
+    }
+  } catch {
+    if (current()) say(note, 'Could not check this batch. Confirm rights and tap Import to retry.', 0);
+    return;
+  }
+  if (!current()) return;
+  let result = { saved: 0, existing: 0 };
+  if (ready.length) {
+    say(note, linkSaving, 0);
+    try { result = await importFiles(ready); }
+    catch {
+      // The final library write can fail after blobs are stored. Keep the
+      // batch so a retry can flush the index even when every file exists.
+      if (current()) say(note, 'Save incomplete. Some files may be on this phone. Check space, confirm rights and tap Import to retry.', 0);
+      return;
+    }
+  }
+  if (!current()) return;
+  const failed = ready.filter(file => !libHas(file));
+  const retry = new Set([...failed, ...rejected]);
+  const parts = [`Added ${result.saved}`];
+  if (batch.dupes + result.existing) parts.push(`${batch.dupes + result.existing} duplicates`);
+  if (batch.errors.length) parts.push(`skipped lines ${batch.errors.map(e => e.line).join(', ')}`);
+  if (rejected.length) parts.push(`${rejected.length} could not play`);
+  if (failed.length) parts.push(`${failed.length} failed to save`);
+  if (retry.size) {
+    stagedMulti = { files: batch.files.filter(file => retry.has(file)), errors: [], dupes: 0 };
+    $('linkUrl').value = `${retry.size} remaining from Shortcut`;
+    parts.push('Confirm rights and tap Import to retry remaining files');
+  } else discardMedia();
+  say(note, parts.join(' · ') + '.', 0);
+}
+$('linkGo').onclick = async () => {
+  const note = $('linkNote');
+  if (linkCtl?.saving()) return say(note, linkSaving, 0);
+  if (linkRunning || linkCtl?.busy()) return say(note, 'Still working on the last import. Tap Cancel to stop it.', 0);   // never a silent tap
+  clipGen++; // Explicit submission supersedes any outstanding clipboard read.
+  linkRunning = true;                                                   // one import at a time, taken before any await
+  const my = ++linkSession, url = $('linkUrl').value.trim(), rights = $('linkRights').checked, as = linkAs;
+  const local = stagedMedia, multi = stagedMulti;
+  say(note, 'Starting…', 0); $('linkStop').hidden = false;
+  try {
+    if (multi) {
+      if (!rights) { say(note, 'Confirm you own these files, then tap Import.', 0); return; }
+      $('linkStop').hidden = true;
+      await saveShortcutBatch(multi, my);
+      return;
+    }
+    const imp = linkCtl ? null : await linkLoad();
+    if (my !== linkSession) return;
+    linkCtl ||= imp.createLinkController({ fetch: (...a) => fetch(...a), File, canKeepFiles, onSaving: () => { $('linkStop').hidden = true; }, verifyPlayable, importFiles, libHas, status: (t) => say(note, t.replace(/(\d+) bytes( of (\d+))?/, (m, a, b, c) => `${fmtB(+a)}${c ? ` of ${fmtB(+c)}` : ''}`), 0) });
+    const r = await linkCtl.start({ url, as, rights, local });
+    if (my !== linkSession) return;                                    // sheet was closed meanwhile: never touch a newer link (＋ Add's note shows the save)
+    say(note, r.message, 0);
+    if (r.status === 'imported' && $('linkUrl').value.trim() === url && stagedMedia === local) { discardMedia(); $('linkUrl').value = ''; }
+  } catch (e) { if (my === linkSession) say(note, `Something went wrong (${e?.message || e?.name || 'unknown'}). Nothing was saved.`, 0); }
+  finally {
+    linkRunning = false;
+    $('linkStop').hidden = true;
+    if (my === linkSession) linkReset();
+    else if (note.textContent === linkSaving) say(note, '', 0);
+  }
+};
 
 // Line icons (follow the theme colors, unlike emoji)
 const svg = (d) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
@@ -264,9 +622,9 @@ function startAt(el, s) { if (!s) return; const go = () => { try { el.currentTim
 const au = $('au'), vid = $('vid');
 let curBlob = null;
 let queue = [], qi = -1, curUrl = null, curId = null, ctxName = '', watching = false, unlocked = false;
-let listenOnly = false, videoFx = false, speed = 1;
+let listenOnly = false, videoFx = false, songFx = true, speed = 1;   // songFx: hit glitches on the song visualizer (was always on)
 let hideNames = (() => { try { return localStorage.getItem('music-hide-names') === '1'; } catch { return false; } })();
-const savePrefs = () => kvPut('prefs', { shuffle, repeat, listenOnly, videoFx, speed }).catch(() => {});
+const savePrefs = () => kvPut('prefs', { shuffle, repeat, listenOnly, videoFx, songFx, speed }).catch(() => {});
 let shuffle = false, repeat = 'off', sleepAt = 0, sleepEnd = false;
 // Sound always comes from <audio> (keeps playing when the app is closed or the phone is locked); a video is a muted picture kept in step with it
 const act = () => au;
@@ -274,6 +632,7 @@ vid.muted = true; vid.setAttribute('muted', '');
 const cur = () => byId(curId);
 async function blobFor(t, note) {
   let b = onPhone.has(t.id) ? await fileGet(t.id) : null;
+  if (!b && onPhone.has(t.id)) { onPhone.delete(t.id); if (await pruneVanished().catch(() => 0)) render(); }   // v43: its file went
   if (!b && t.cloud && navigator.onLine && signedIn()) {
     say(note, `Downloading "${t.title}" from your backup…`, 0);
     b = await getCloud(t.cloud); await storeBlob(t.id, b); onPhone.add(t.id); say(note, '', 1);
@@ -288,6 +647,59 @@ function playList(ids, start = 0, name = '') {
   if (shuffle) { const first = ids[start] ?? ids[0]; queue = [first, ...shuffled(ids.filter((x) => x !== first))]; return playIndex(0); }
   queue = [...ids]; return playIndex(Math.max(0, Math.min(start, ids.length - 1)));
 }
+// ── Exact seeking for MP3s Safari can't seek ──
+// Some MP3s (VBR without a seek table) make Safari guess their length; a jump then lands by guess, or not at all.
+// mp3Probe reads the frames (fast, no decode) for the true length. On the first jump in such a song, the song is
+// decoded once into plain PCM (WAV) in memory and the jump plays from that copy, where every second is exact.
+// Normal playback, the stored file, the library and offline storage are untouched.
+const mp3Info = new Map();   // track id → { needsExact, seconds }
+function mp3Probe(buf) {
+  const d = new Uint8Array(buf), n = d.length;
+  let i = 0;
+  if (d[0] === 0x49 && d[1] === 0x44 && d[2] === 0x33) i = 10 + ((d[6] & 127) << 21 | (d[7] & 127) << 14 | (d[8] & 127) << 7 | (d[9] & 127)) + (d[5] & 0x10 ? 10 : 0);
+  const BR1 = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320], BR2 = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160], SR = [44100, 48000, 32000];
+  const head = (p) => {
+    if (p + 4 > n || d[p] !== 0xFF || (d[p + 1] & 0xE0) !== 0xE0) return null;
+    const ver = (d[p + 1] >> 3) & 3, layer = (d[p + 1] >> 1) & 3, bi = d[p + 2] >> 4, si = (d[p + 2] >> 2) & 3;
+    if (ver === 1 || layer !== 1 || bi === 0 || bi === 15 || si === 3) return null;
+    const v1 = ver === 3, sr = SR[si] / (v1 ? 1 : ver === 2 ? 2 : 4), br = (v1 ? BR1 : BR2)[bi] * 1000;
+    return { size: Math.floor((v1 ? 144 : 72) * br / sr) + ((d[p + 2] >> 1) & 1), br, sr, spf: v1 ? 1152 : 576, mono: (d[p + 3] >> 6) === 3, v1 };
+  };
+  let start = -1;
+  for (let p = i, lim = Math.min(n, i + 65536); p < lim; p++) { const h = head(p); if (h && head(p + h.size)) { start = p; break; } }
+  if (start < 0) return null;
+  const f0 = head(start), side = f0.v1 ? (f0.mono ? 17 : 32) : (f0.mono ? 9 : 17);
+  const tag = String.fromCharCode(...d.subarray(start + 4 + side, start + 8 + side));
+  if (tag === 'Xing' || String.fromCharCode(...d.subarray(start + 36, start + 40)) === 'VBRI') return { needsExact: false };
+  let frames = 0; const rates = new Set();
+  for (let p = tag === 'Info' ? start + f0.size : start; p < n;) { const h = head(p); if (!h) break; frames++; rates.add(h.br); p += h.size; }
+  return { needsExact: frames > 10 && rates.size > 1, seconds: frames * f0.spf / f0.sr };
+}
+// Decoded PCM copy as a WAV blob (16-bit). Kept to about 64 MB so long songs fit in the phone's memory:
+// full quality (44.1 kHz stereo) up to about 6 minutes, then a lower rate, then mono for very long files.
+function wavPlan(seconds) {
+  const fits = (rate, ch) => !(seconds > 0) || seconds * rate * ch * 2 <= 64e6;
+  for (const [rate, ch] of [[44100, 2], [32000, 2], [22050, 2], [22050, 1], [16000, 1]]) if (fits(rate, ch)) return { rate, ch };
+  return null;   // longer than ~33 minutes: too big to copy, jump the old way
+}
+async function toWav(blob, seconds) {
+  const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext, plan = wavPlan(seconds);
+  if (!plan) throw new Error('too long');
+  const ab = await blob.arrayBuffer(), oc = new OAC(2, 1, plan.rate);
+  const buf = await new Promise((res, rej) => { const p = oc.decodeAudioData(ab, res, rej); if (p && p.then) p.then(res, rej); });
+  const ch = Math.min(plan.ch, buf.numberOfChannels), mono = ch === 1 && buf.numberOfChannels > 1, len = buf.length;
+  // The estimate can be short (Codex #36): check the real size before allocating, never past the 64 MB plan.
+  if (len * ch * 2 > 64e6) throw new Error('too long');
+  const out = new DataView(new ArrayBuffer(44 + len * ch * 2)), sr = buf.sampleRate;
+  const w = (o, s) => { for (let k = 0; k < s.length; k++) out.setUint8(o + k, s.charCodeAt(k)); };
+  w(0, 'RIFF'); out.setUint32(4, 36 + len * ch * 2, true); w(8, 'WAVEfmt '); out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, ch, true);
+  out.setUint32(24, sr, true); out.setUint32(28, sr * ch * 2, true); out.setUint16(32, ch * 2, true); out.setUint16(34, 16, true); w(36, 'data'); out.setUint32(40, len * ch * 2, true);
+  const R = mono ? buf.getChannelData(1) : null, data = mono ? [buf.getChannelData(0).map((v, i2) => (v + R[i2]) / 2)] : [...Array(ch)].map((_, c) => buf.getChannelData(c));
+  for (let i2 = 0, o = 44; i2 < len; i2++) for (let c = 0; c < ch; c++, o += 2) { const v = Math.max(-1, Math.min(1, data[c][i2])); out.setInt16(o, v < 0 ? v * 0x8000 : v * 0x7FFF, true); }
+  return new Blob([out.buffer], { type: 'audio/wav' });
+}
+const noExact = new WeakSet();     // song files that can't be decoded here (permanent): don't decode again on every drag
+let pcmFor = null, exact = null;   // pcmFor: track id now playing from its exact copy; exact: one preparation at a time
 let skipping = 0;
 async function playIndex(i, autoplay = true) {
   const t = byId(queue[i]); if (!t) return;
@@ -300,10 +712,11 @@ async function playIndex(i, autoplay = true) {
     skipping = 0; return;
   }
   skipping = 0;
-  if (curUrl) URL.revokeObjectURL(curUrl);
   const mime = blob.type || t.mime || (/\.mp3$/i.test(t.fileName || '') ? 'audio/mpeg' : /\.m4a$/i.test(t.fileName || '') ? 'audio/mp4' : /\.mov$/i.test(t.fileName || '') ? 'video/quicktime' : t.kind === 'video' ? 'video/mp4' : 'audio/mpeg');
   if (blob.type !== mime) blob = blob.slice(0, blob.size, mime);
-  curBlob = blob; curUrl = URL.createObjectURL(blob); curId = t.id;
+  if (curUrl) URL.revokeObjectURL(curUrl);
+  curBlob = blob; curUrl = URL.createObjectURL(blob); curId = t.id; pcmFor = null; seekGen++;
+  if (mime === 'audio/mpeg' && t.kind !== 'video' && !mp3Info.has(t.id)) blob.arrayBuffer().then((ab) => { mp3Info.set(t.id, mp3Probe(ab)); if (curId === t.id) tick(); }).catch(() => {});
   // Videos show as video (their own shape) unless he picked "Listen only"; songs get the sound strip
   const wantWatch = t.kind === 'video' && !listenOnly && !document.hidden;
   if (watching !== wantWatch) { vid.pause(); watching = wantWatch; vid.hidden = !watching; $('bigArt').hidden = watching; }
@@ -373,33 +786,86 @@ for (const el of [au]) {
   el.addEventListener('play', () => { if (el === act()) { renderNow(); sendState(); vizStart(); fxStart(); } });
   el.addEventListener('pause', () => { if (el === act()) { renderNow(); sendState(); } });
   el.addEventListener('timeupdate', () => { if (el === act()) tick(); });
-  el.addEventListener('loadedmetadata', () => { const t = cur(); if (t && el === act() && Number.isFinite(el.duration) && Math.abs((t.duration || 0) - el.duration) > 1) { t.duration = el.duration; saveLib(false); } });
+  el.addEventListener('loadedmetadata', () => { const t = cur(); if (t && el === act() && !envs.get(t.id)?.dur && Number.isFinite(el.duration) && Math.abs((t.duration || 0) - el.duration) > 1) { t.duration = el.duration; saveLib(false); } });
 }
 
 // Length of the current file: Safari sometimes reports NaN/Infinity for files played from phone storage
+// Songs: the visualizer's full decode gives the exact length (Safari can misreport some MP3s), so it wins when known.
+// A length shorter than the play position is wrong: return 0 so the times show as unknown instead of a full bar.
 function fullLen(el = act()) {
-  if (Number.isFinite(el.duration) && el.duration > 0) return el.duration;
-  try { if (el.seekable?.length) { const e = el.seekable.end(el.seekable.length - 1); if (Number.isFinite(e) && e > 0) return e; } } catch { /* none yet */ }
-  return cur()?.duration || 0;
+  const t = cur(), mi = t && mp3Info.get(t.id);
+  if (mi?.needsExact && pcmFor !== t.id && mi.seconds > 0) return mi.seconds;
+  const dec = t && t.kind !== 'video' ? envs.get(t.id)?.dur : 0;
+  if (Number.isFinite(dec) && dec > 0) { if (Math.abs((t.duration || 0) - dec) > 1) { t.duration = dec; saveLib(false); } return dec; }
+  const ok = (v) => Number.isFinite(v) && v > 0 && (el.currentTime || 0) <= v + 1;
+  if (ok(el.duration)) return el.duration;
+  try { if (el.seekable?.length) { const e = el.seekable.end(el.seekable.length - 1); if (ok(e)) return e; } } catch { /* none yet */ }
+  return ok(t?.duration) ? t.duration : 0;
 }
-// Jump to a spot (seconds into the file). If Safari ignores the jump, reload the file starting there.
+// Jump to a spot (seconds into the file). Problem MP3s jump on their exact copy (above). Otherwise as before; if
+// Safari ignores the jump, reload the same file starting there. Every pending retry belongs to one track and source,
+// and a newer jump or a new song cancels it.
 let seekGen = 0;
-function seekTo(sec) {
+function seekTo(sec, manual = false) {
   const el = act(), t = cur(); if (!t || !Number.isFinite(sec)) return;
   sec = Math.max(0, Math.min(sec, Math.max(0, fullLen(el) - 0.3)));
-  const gen = ++seekGen;
+  const gen = ++seekGen, mi = mp3Info.get(t.id);
+  // Manual song seeks can report success even while a compressed source plays the wrong passage.
+  const duration = fullLen(el);
+  const manualAudio = manual && t.kind !== 'video' && curBlob && duration > 0 &&
+    duration <= 360 && /^(audio\/(mpeg|mp3|mp4|x-m4a|aac))(;|$)/i.test(curBlob.type);
+  if ((manualAudio || mi?.needsExact || exact?.blob === curBlob && exact?.id === t.id) && pcmFor !== t.id && el === au && !noExact.has(curBlob)) return seekExact(t, sec, gen);
+  if (el === au && pcmFor === t.id) {             // on the exact copy: a drag while its metadata is still loading must win
+    exactTarget = sec;                             // (Codex #36: the pending loadedmetadata reads exactTarget)
+    if (el.readyState < 1) { tick(true); return; }
+  }
   try { el.currentTime = sec; } catch { /* checked below */ }
   tick(true);
+  const src = curUrl;
   setTimeout(() => {
-    if (gen !== seekGen || Math.abs(el.currentTime - sec) < 1.5) return;
+    if (gen !== seekGen || curId !== t.id || curUrl !== src || el.seeking || Math.abs(el.currentTime - sec) < 1.5) return;
     const playing = !el.paused;
-    if (curBlob) { URL.revokeObjectURL(curUrl); curUrl = URL.createObjectURL(curBlob); }
-    el.src = `${curUrl}#t=${sec.toFixed(2)}`;
-    el.addEventListener('loadedmetadata', () => { try { el.currentTime = sec; } catch { /* */ } if (playing) el.play().catch(() => {}); tick(true); }, { once: true });
-    el.load();
-    setTimeout(() => { if (gen === seekGen && Math.abs(el.currentTime - sec) > 1.5) say('playerNote', `This file won't jump (stuck at ${fmtT(el.currentTime - clipStart(t))}). Tell Claude which song.`, 0); }, 2500);
-  }, 450);
+    el.addEventListener('loadedmetadata', () => { if (gen !== seekGen || curId !== t.id) return; try { el.currentTime = sec; } catch { /* */ } if (playing) el.play().catch(() => {}); tick(true); }, { once: true });
+    el.src = `${src}#t=${sec.toFixed(2)}`; el.load();
+    setTimeout(() => { if (gen === seekGen && curId === t.id && Math.abs(el.currentTime - sec) > 1.5) say('playerNote', `This file won't jump (stuck at ${fmtT(el.currentTime - clipStart(t))}). Tell Claude which song.`, 0); }, 2500);
+  }, 1200);
 }
+function seekExact(t, sec, gen) {
+  const el = au;
+  exactTarget = sec; tick(true);
+  if (exact?.id === t.id && exact.blob === curBlob) return;                      // already preparing: it will use the newest target
+  say('playerNote', 'Getting exact seeking ready for this song…');
+  const blob = curBlob, job = exact = { id: t.id, blob };
+  const stale = () => curId !== t.id || curBlob !== blob;   // another song, or the same song reloaded
+  toWav(blob, mp3Info.get(t.id)?.seconds || fullLen(el)).then((wav) => {
+    if (exact === job) exact = null;
+    if (stale()) return;
+    // Play/pause intent is read now (not when the drag started): pausing during the decode keeps it paused,
+    // and extra drags only move the target (Codex #36). Taps during the short source load are followed too.
+    let playAfter = !el.paused;
+    const onPlay = () => { playAfter = true; }, onPause = () => { playAfter = false; };
+    const old = curUrl, url = URL.createObjectURL(wav), want = () => exactTarget;
+    curUrl = url; pcmFor = t.id;
+    el.addEventListener('loadstart', () => { el.addEventListener('play', onPlay); el.addEventListener('pause', onPause); }, { once: true });
+    el.addEventListener('loadedmetadata', () => {
+      el.removeEventListener('play', onPlay); el.removeEventListener('pause', onPause);
+      if (stale() || curUrl !== url) return;
+      try { el.currentTime = want(); } catch { /* */ }
+      if (playAfter && el.paused) el.play().catch(() => {});
+      tick(true); URL.revokeObjectURL(old); say('playerNote', '');
+    }, { once: true });
+    if (playAfter) el.pause();                         // our own pause before the swap, so it isn't read as a tap
+    el.src = url; el.load();
+  }).catch((err) => {                                  // can't decode here: jump the old way (by Safari's guess)
+    if (exact === job) exact = null;
+    // A file Safari can't decode, or one too long for the copy, stays that way: remember it for this file only.
+    if (!err || err.name === 'EncodingError' || err.message === 'too long') noExact.add(blob);
+    if (stale()) return;
+    mp3Info.set(t.id, { needsExact: false }); try { el.currentTime = exactTarget; } catch { /* */ } tick(true);
+    say('playerNote', "This song can't jump exactly on this phone; it jumps close by.", 0);
+  });
+}
+let exactTarget = 0;
 
 // ── Lock screen / Control Center ──
 function setSession(t) {
@@ -427,7 +893,7 @@ let lastPos = 0;
 function tick(force) {
   const el = act(), t = cur(), full = fullLen(el), s = clipStart(t), e = clipEnd(t, full), d = Math.max(0, e - s), p = Math.max(0, (el.currentTime || 0) - s);
   if (t && Number(t.trimEnd) && !el.paused && el.currentTime >= e - 0.12) { clipDone(el); return; }
-  if (!seeking) { drawSeek(d ? Math.min(p, d) / d : 0); $('tNow').textContent = fmtT(p); $('tLeft').textContent = `-${fmtT(Math.max(0, d - p))}`; }
+  if (!seeking) { drawSeek(d ? Math.min(p, d) / d : 0); $('tNow').textContent = fmtT(p); $('tLeft').textContent = rightTime(t, d, p); }
   $('miniProg').style.width = d ? `${Math.min(100, (p / d) * 100)}%` : '0';
   if (sleepAt && Date.now() >= sleepAt) { sleepAt = 0; el.pause(); say('playerNote', 'Sleep timer: stopped.'); }
   if ('mediaSession' in navigator && navigator.mediaSession.setPositionState && d && (force || Date.now() - lastPos > 4000)) {
@@ -445,8 +911,9 @@ function drawSeek(f) {
   seekEl.setAttribute('aria-valuenow', String(Math.round(seekFrac * 100)));
 }
 const fracAt = (x) => { const r = seekEl.querySelector('.rail').getBoundingClientRect(); return r.width ? (x - r.left) / r.width : 0; };
-function seekPreview(x) { drawSeek(fracAt(x)); const d = clipD(); $('tNow').textContent = fmtT(d * seekFrac); $('tLeft').textContent = `-${fmtT(d * (1 - seekFrac))}`; }
-function seekCommit() { if (!seeking) return; seeking = false; seekEl.classList.remove('drag'); const d = clipD(); if (d) seekTo(clipStart(cur()) + d * Math.min(seekFrac, 0.999)); }
+function seekPreview(x) { drawSeek(fracAt(x)); const d = clipD(); $('tNow').textContent = fmtT(d * seekFrac); $('tLeft').textContent = rightTime(cur(), d, d * seekFrac); }
+function rightTime(t, d, p) { return !d ? '--:--' : t?.kind === 'video' ? `-${fmtT(Math.max(0, d - p))}` : fmtT(d); }
+function seekCommit(e) { if (!seeking) return; seeking = false; seekEl.classList.remove('drag'); const d = clipD(); if (d) seekTo(clipStart(cur()) + d * Math.min(seekFrac, 0.999), true); }
 if (window.PointerEvent) {
   seekEl.addEventListener('pointerdown', (e) => { e.preventDefault(); seeking = true; seekEl.classList.add('drag'); try { seekEl.setPointerCapture(e.pointerId); } catch { /* fine */ } seekPreview(e.clientX); });
   seekEl.addEventListener('pointermove', (e) => { if (seeking) seekPreview(e.clientX); });
@@ -454,7 +921,7 @@ if (window.PointerEvent) {
 } else {
   seekEl.addEventListener('touchstart', (e) => { seeking = true; seekEl.classList.add('drag'); seekPreview(e.touches[0].clientX); }, { passive: true });
   seekEl.addEventListener('touchmove', (e) => { if (seeking) { e.preventDefault(); seekPreview(e.touches[0].clientX); } }, { passive: false });
-  seekEl.addEventListener('touchend', seekCommit); seekEl.addEventListener('touchcancel', seekCommit);
+  seekEl.addEventListener('touchend', () => seekCommit()); seekEl.addEventListener('touchcancel', seekCommit);
 }
 seekEl.addEventListener('keydown', (e) => { const step = e.key === 'ArrowRight' ? 10 : e.key === 'ArrowLeft' ? -10 : 0; if (step) { e.preventDefault(); jump(step); } });
 setInterval(() => { if (sleepAt && Date.now() >= sleepAt) tick(); }, 15000);
@@ -470,7 +937,7 @@ function renderNow() {
   $('miniPP').innerHTML = playing ? IC.pause : IC.play; $('pp').innerHTML = playing ? IC.pause : IC.play;
   if (vizFor !== t.id) vizSet(t);
   vizStart(); fxShow();
-  $('fxBtn').hidden = !(t.kind === 'video' && watching); $('fxBtn').classList.toggle('on', videoFx); $('fxBtn').textContent = videoFx ? '⚡ Glitch FX on' : '⚡ Glitch FX';
+  { const vfx = t.kind === 'video' && watching, on = vfx ? videoFx : songFx; $('fxBtn').hidden = t.kind === 'video' && !watching; $('fxBtn').classList.toggle('on', on); $('fxBtn').textContent = on ? '⚡ Glitch FX on' : '⚡ Glitch FX'; }
   $('pT').textContent = t.title; $('pA').textContent = [t.artist, t.album].filter(Boolean).join(' · ') || (t.kind === 'video' ? 'Video' : 'Unknown artist');
   $('ctx').textContent = `${ctxName || 'Library'} · ${qi + 1}/${queue.length}`;
   $('player').querySelector('.card').classList.toggle('playing', playing);
@@ -824,7 +1291,7 @@ async function buildEnv(t, blob) {
     }
     const bands = new Uint8Array(n * NB);
     for (let k = 0; k < NB; k++) { const col = new Float32Array(n); for (let i = 0; i < n; i++) col[i] = B[i * NB + k]; const nk = norm(col); for (let i = 0; i < n; i++) bands[i * NB + k] = nk[i]; }
-    const env = { v: 2, fps, e: norm(E), h: norm(Hf), b: bands };
+    const env = { v: 2, fps, e: norm(E), h: norm(Hf), b: bands, dur: buf.duration };
     envs.set(t.id, env); kvPut(`env:${t.id}`, env).catch(() => {});
   } catch { envs.set(t.id, null); } finally { envBusy = false; }
 }
@@ -868,7 +1335,7 @@ function vizFrame(ts) {
   const val = (s) => (s < s0 || s > e0 ? 0 : Math.max(0, Math.min(1, env ? envAt(env, s) : synth(s))));
   const nowE = val(pos); avgE = avgE * 0.94 + nowE * 0.06;
   if (playing && nowE > avgE * 1.3 + 0.07) lastSpike = ts;
-  const g = playing ? Math.max(0, 1 - (ts - lastSpike) / 280) : 0;       // glitch strength, kicks on hits
+  const g = playing && songFx ? Math.max(0, 1 - (ts - lastSpike) / 280) : 0;       // glitch strength, kicks on hits
   x.globalCompositeOperation = 'source-over'; x.globalAlpha = 1;
   x.fillStyle = light ? '#f3eded' : '#050203'; x.fillRect(0, 0, W, H);
   if (vizImg) {
@@ -964,7 +1431,7 @@ function fxFrame(ts) {
   if (g > 0.05) for (let k = 0; k < 2; k++) { const y = Math.random() * SH, hS = (3 + Math.random() * 10) * dpr; fxs.drawImage(fxS, 0, y, SW, hS, (Math.random() - 0.5) * 30 * g * dpr, y, SW, hS); }
   if (playing || meters.get('video')?.some((v) => v > 0.01)) fxRaf = requestAnimationFrame(fxFrame);
 }
-$('fxBtn').onclick = () => { videoFx = !videoFx; savePrefs(); fxShow(); renderNow(); say('playerNote', videoFx ? `Glitch FX on${envs.get(curId) || (cur()?.size || 0) <= 90e6 ? '' : ' (this video is too big to read its sound, so the strip is just for show)'}.` : 'Glitch FX off.'); };
+$('fxBtn').onclick = () => { if (!(cur()?.kind === 'video' && watching)) { songFx = !songFx; savePrefs(); $('fxBtn').classList.toggle('on', songFx); $('fxBtn').textContent = songFx ? '⚡ Glitch FX on' : '⚡ Glitch FX'; vizStart(); return; } videoFx = !videoFx; savePrefs(); fxShow(); renderNow(); say('playerNote', videoFx ? `Glitch FX on${envs.get(curId) || (cur()?.size || 0) <= 90e6 ? '' : ' (this video is too big to read its sound, so the strip is just for show)'}.` : 'Glitch FX off.'); };
 
 $('backupAll').onclick = async () => {
   const todo = lib.tracks.filter((t) => !t.cloud && onPhone.has(t.id) && t.size <= CLOUD_MAX);
@@ -1193,13 +1660,99 @@ $('hideNames').onclick = () => setHideNames(!hideNames);
 $('hideNames2').onclick = (e) => { e.stopPropagation(); setHideNames(!hideNames); };
 drawEyes();
 
+// v41: media files the library never got. A file with an import marker (page closed mid-import) or of a track deleted
+// on another device is removed. An unmarked one from before v41 is put back in the library when it still has its file
+// name, else removed (nothing can ever reach it). Runs only when no tab of this address is importing.
+async function reconcileFiles() {
+  if (!navigator.locks?.request) return;
+  await navigator.locks.request('bd-import', { ifAvailable: true }, async (lock) => {
+    if (!lock) return;
+    // v41 audit: decide from the newest SAVED library, not the copy read at startup. Another tab can save between the
+    // two; without this its tracks looked unlisted here and were re-added from their file names (losing titles, artists,
+    // plays) and the save below overwrote its playlists.
+    const disk = await kvGet('lib');
+    if (disk && (JSON.stringify(disk.tracks || []) !== JSON.stringify(lib.tracks) || JSON.stringify(disk.playlists || []) !== JSON.stringify(lib.playlists))) mergeRemote(disk);
+    onPhone = new Set(await fileKeys());
+    const ids = new Set([...lib.tracks.map((t) => t.id), ...lib.playlists.flatMap((p) => p.ids || [])]), gone = new Set(lib.deleted || []);
+    const marks = (await tx('kv', 'readonly', (s) => s.getAllKeys())).map(String).filter((k) => k.startsWith('pending:'));
+    const marked = new Set(marks.map((k) => k.slice(8)));
+    // v43: a marker owned by a tab that is still open (its "bd-tab:" lock is held) is that tab's unsaved import: leave
+    // the file and the marker. If the open tabs can't be checked, leave every owned marker. Markers of closed or crashed
+    // tabs are removed as before.
+    // v44: a marker with no owner was written by a v41/v42 tab, which holds no tab lock. Keep it while a window of an
+    // older version is open (more open windows than tab locks), and otherwise for a grace period (that tab may only be
+    // in the back/forward cache, or the open windows can't be counted yet); after that it is a crashed import's.
+    const owner = new Map(), unowned = new Map();
+    for (const k of marks) {
+      const m = await kvGet(k).catch(() => null);
+      if (m?.owner) { if (m.owner !== TAB_ID) owner.set(k.slice(8), m.owner); } else unowned.set(k.slice(8), Number(m?.at) || 0);
+    }
+    let live = null;
+    if (owner.size || unowned.size) try { live = navigator.locks.query ? await heldLocks() : null; } catch { live = null; }
+    const older = unowned.size ? await olderWindows() : 0, now = Date.now();
+    const keepUnowned = (id) => unowned.has(id) && (older > 0 || now - unowned.get(id) < (older === null ? UNOWNED_UNKNOWN_MS : UNOWNED_GRACE_MS));
+    const liveOwned = (id) => (owner.has(id) && (!live || live.has(`bd-tab:${owner.get(id)}`))) || keepUnowned(id);
+    let adopted = 0, dropped = 0;
+    for (const id of [...onPhone]) {
+      if (ids.has(id) || liveOwned(id)) continue;
+      let drop = marked.has(id) || gone.has(id);
+      if (!drop) {
+        const f = await fileGet(id), name = typeof f?.name === 'string' ? f.name : '';
+        if (!(f instanceof Blob) || !name || lib.tracks.some((t) => t.fileName === name && t.size === f.size && onPhone.has(t.id))) drop = true;
+        else {
+          const kind = isVideo(f) ? 'video' : 'audio', probe = await probeMedia(f, kind);
+          lib.tracks.unshift({ id, title: cleanName(name), artist: '', album: '', kind, mime: f.type || '', size: f.size, duration: probe.duration, fileName: name, addedAt: Date.now(), editedAt: 0, cloud: null, plays: 0, lastPlayed: 0 });   // editedAt 0: any synced details for this id win
+          adopted++;
+        }
+      }
+      if (drop) { await fileDel(id); onPhone.delete(id); await kvDel(`art:${id}`).catch(() => {}); dropped++; }
+    }
+    for (const k of marks) if (!liveOwned(k.slice(8))) await kvDel(k).catch(() => {});
+    if (adopted) await saveLib();
+    else if (dropped) try { libChannel?.postMessage('files'); } catch { /* closed */ }   // open tabs re-check their files
+  });
+}
+
+// v44: windows of this app open in an older version (v41/v42/v43 tabs hold no tab lock before importing): this
+// version's service worker counts the open windows, minus the tab locks held. null when that can't be told (an older
+// worker still in charge, no worker, no Web Locks query).
+const UNOWNED_GRACE_MS = 30 * 60e3, UNOWNED_UNKNOWN_MS = 24 * 3600e3;
+function openWindows() {
+  return new Promise((done) => {
+    let tm = null, ch = null;
+    const end = (v) => { clearTimeout(tm); try { ch?.port1.close(); } catch { /* closed */ } done(v); };
+    navigator.serviceWorker?.getRegistration?.().then((reg) => {
+      const sw = reg?.active; if (!sw || typeof MessageChannel !== 'function') return end(null);
+      ch = new MessageChannel(); tm = setTimeout(() => end(null), 1500);
+      ch.port1.onmessage = (e) => end(Number.isInteger(e.data?.windows) ? e.data.windows : null);
+      sw.postMessage({ bd: 'windows' }, [ch.port2]);
+    }, () => end(null)) ?? end(null);
+  });
+}
+async function olderWindows() {
+  try {
+    if (!(await holdTab())) return null;
+    const n = await openWindows(), locks = await heldLocks();
+    if (n === null) return null;
+    const older = Math.max(0, n - [...locks].filter((x) => x.startsWith('bd-tab:')).length);
+    if (older) say('addNote', 'Brain Dance is also open in another window from an older version. Close that window (swipe it away) so songs added there are kept.', 0);
+    return older;
+  } catch { return null; }
+}
+
 // ── Start ──
+// v43: back from Safari's back/forward cache, or into view again: hold this tab's lock again and drop any unsaved track
+// whose file another tab's cleanup removed meanwhile.
+window.addEventListener('pageshow', (e) => { if (e.persisted) retakeTab().then(() => libFromOtherTabs()).catch(() => {}); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && journaled.size) retakeTab().then(() => libFromOtherTabs()).catch(() => {}); });
 $('miniPP').innerHTML = IC.play; $('miniNext').innerHTML = IC.next; $('pp').innerHTML = IC.play; $('next').innerHTML = IC.next; $('prev').innerHTML = IC.prev; $('shuf').innerHTML = IC.shuf; $('back10').innerHTML = `${IC.back}<small>10</small>`; $('fwd10').innerHTML = `${IC.fwd}<small>10</small>`; $('rep').innerHTML = IC.rep;
 (async () => {
   try {
+    holdTab();   // v44: this tab's lock from the start, so other tabs can count which windows run this version
     lib = { ...lib, ...((await kvGet('lib')) || {}) };
     onPhone = new Set(await fileKeys());
-    const prefs = (await kvGet('prefs')) || {}; shuffle = !!prefs.shuffle; repeat = prefs.repeat || 'off'; listenOnly = !!prefs.listenOnly; videoFx = !!prefs.videoFx; speed = Number(prefs.speed) || 1; au.defaultPlaybackRate = vid.defaultPlaybackRate = speed;
+    await reconcileFiles().catch(() => {});
+    const prefs = (await kvGet('prefs')) || {}; shuffle = !!prefs.shuffle; repeat = prefs.repeat || 'off'; listenOnly = !!prefs.listenOnly; videoFx = !!prefs.videoFx; songFx = prefs.songFx !== false; speed = Number(prefs.speed) || 1; au.defaultPlaybackRate = vid.defaultPlaybackRate = speed;
     await Promise.all(lib.tracks.map(async (t) => { const a = await kvGet(`art:${t.id}`); if (a) arts.set(t.id, a); }));
     await Promise.all(lib.playlists.map(async (p) => { const a = await kvGet(`plart:${p.id}`); if (a) plArts.set(p.id, a); }));
   } catch (err) { say('addNote', `Phone storage problem: ${err.message || err}`, 0); }
@@ -1208,3 +1761,5 @@ $('miniPP').innerHTML = IC.play; $('miniNext').innerHTML = IC.next; $('pp').inne
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
 window.addEventListener('online', () => { if (signedIn()) pullRemote().catch(() => {}); });
+// Test builds only: show the sound-check link when that page is served next to the app (never on the live site).
+fetch('seekcheck.html', { method: 'HEAD', cache: 'no-store' }).then((r) => { if (r.ok) $('soundCheckLine').hidden = false; }).catch(() => {});
