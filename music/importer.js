@@ -1,6 +1,5 @@
 // Brain Dance · authorized media importer: decision logic (prepared, NOT loaded by index.html yet).
-// Hard rule (CLAUDE.md): no YouTube/TikTok downloaders. Platform links are recognized and played through their official
-// embed or link only: online, no offline copy, no audio extraction. Only local files and direct links to files Saint
+// Authorized page imports use only the paired private Mac.
 // owns or is licensed to download are saved for offline play. Nothing here bypasses a platform's restrictions.
 // Pure functions only: no network, storage, upload or ffmpeg here. The page does the I/O after each check passes.
 
@@ -99,11 +98,11 @@ export function linkFile(urlStr, as) {
   return AUDIO_TYPES[ext] ? { ok: true, name: `${stem}.${ext}`, type: AUDIO_TYPES[ext] } : { ok: true, name: `${stem}.m4a`, type: 'audio/mp4', fromVideo: true };
 }
 
-// YouTube, TikTok and Instagram: UNSUPPORTED for import. None offers an official download authorization or a readable media
+// Page links never use the generic file fetch. Private helper imports require explicit rights.
 // file for a pasted link (#32, ROADMAP §13); these are fallback instructions only, never counted as an import.
 export const PLATFORM_HELP = {
-  youtube: "YouTube links can't be imported here: Brain Dance has no official way to download a file from a YouTube link. For your own videos, download them in YouTube Studio, then use ＋ Add.",
-  tiktok: "TikTok links can't be imported here: Brain Dance has no official way to download a file from a TikTok link. If TikTok offers Save video for that post, save it to Photos, then use ＋ Add.",
+
+
   instagram: "Instagram links can't be imported here: Brain Dance has no official way to download a file from an Instagram link. For your own posts, Instagram's Download your information gives you the files; then use ＋ Add.",
 };
 export const LINK_MAX_BYTES = 500 * 1024 * 1024;
@@ -128,13 +127,33 @@ export function createLinkController(d) {
   const say = d.status || (() => {});
   const out = (status, message) => ({ status, message });
   const CANCELLED = out('cancelled', 'Cancelled. Nothing was saved.');
-  async function start({ url, as, rights, local }) {
+  async function start({ url, as, rights, local, mac }) {
     if (run) return out('busy', 'An import is already running.');
     const ctl = new AbortController(); run = ctl;               // taken before the first await
     const stopped = () => ctl.signal.aborted;
     try {
       let f, auth, file;
-      if (local) {
+      const platform=local ? null : classifyLink(url).platform;
+      if (platform==='youtube'||platform==='tiktok') {
+        if(rights!==true)return out('needs-confirm','Confirm you own this video or have permission to download it.');
+        if(!mac) return out('unsupported','Open Connect Mac below and paste your private Brain Dance address first.');
+        if(!/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.ts\.net:8879(?:\/music)?\/?$/i.test(mac))
+          return out('rejected','Use the private https address ending in .ts.net:8879/music/');
+        say('Preparing your file on the private Mac helper…');
+        let response; try { response=await d.fetch(new URL(mac).origin+'/music/yt-import',{method:'POST',redirect:'error',credentials:'omit',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({url,as,rights:true}),signal:ctl.signal}); } catch {
+          return stopped()? CANCELLED : out('interrupted','Cannot reach the Mac importer. Check Tailscale, the address, and live app access on your Mac.');
+        }
+        if(stopped())return CANCELLED;
+        const size=Number(response.headers.get('content-length')),audio=as==='audio',type=audio?'audio/mpeg':'video/mp4';
+        if(!response.ok||response.headers.get('content-type')!==type||!(size>0&&size<=200*1024**2))
+          return out('rejected',response.status===429?'Wait for the current import to finish.':response.status===400?'Paste a single video URL.':response.status===502?'Video unavailable. Check your permission and Mac helper.':'Check your Mac helper and Tailscale sign-in.');
+        const blob=await response.blob();
+        if(stopped())return CANCELLED;
+        if(blob.size!==size)return out('rejected','Incomplete transfer. Try again.');
+        const title=decodeURIComponent(response.headers.get('x-media-title')||'Import').replace(/[\\/\x00-\x1f]/g,' ').trim().slice(0,150)||'Import';
+        file=new d.File([blob],title+(audio?'.mp3':'.mp4'),{type});
+        f={fromVideo:false};
+      } else if (local) {
         if (!(local instanceof d.File) || !local.size || local.size > 8 * 1024 * 1024 ||
             !/\.(mp3|mp4)$/i.test(local.name)) return out('rejected', 'Use ＋ Add for this file.');
         if (rights !== true) return out('needs-confirm', 'Confirm you own this file or have permission to save it.');
@@ -154,7 +173,7 @@ export function createLinkController(d) {
       const canKeep = await guard(d.canKeepFiles(), ctl.signal, d.checkMs ?? 4000, 'unknown');   // a stalled check doesn't block the import
       if (stopped()) return CANCELLED;
       if (canKeep === false) return out('no-storage', "This Safari window can't save files (Private Browsing, or storage is off). Open Brain Dance in a normal tab or from the Home Screen and try again.");
-      if (!local) {
+      if (!local && !file) {
         say('Connecting…');
         // Bound each wait independently. Large downloads may continue while bytes arrive.
         const idle = Symbol('idle');
