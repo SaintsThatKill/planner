@@ -94,7 +94,8 @@
   .back { margin-bottom: 8px; }
   .art.big { width: 84px; height: 84px; border-radius: 12px; font-size: 2rem; flex: 0 0 auto; }
   .coverrow, .plhead { display: flex; gap: 12px; align-items: center; margin-bottom: 6px; }
-  .bigart canvas.viz { width: 100%; height: 100%; display: block; }
+  .bigart canvas.viz { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  html[data-mode="light"] .bigart { background: #f3eded; }
   .h2 { font: 700 1.15rem var(--body); letter-spacing: .08em; color: var(--red); text-transform: uppercase; margin: 2px 0 2px; }
 
   /* mini player */
@@ -126,7 +127,7 @@
   #fxOver { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; border-radius: 14px; }
   #fxStrip { width: 100%; height: 64px; display: block; border-radius: 10px; }
   .fxon #vid { max-height: calc(100vh - 474px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
-  .bigart { width: min(78vw, 46vh, 360px); aspect-ratio: 1; border-radius: 18px; overflow: hidden; background: linear-gradient(135deg, var(--yellow), var(--surface-2)); display: grid; place-items: center; font-size: 4rem;
+  .bigart { width: min(78vw, 46vh, 360px); aspect-ratio: 1; border-radius: 18px; overflow: hidden; background: #050203; position: relative; display: grid; place-items: center; font-size: 4rem;
     box-shadow: 0 0 40px var(--red-glow); }
   .bigart img { width: 100%; height: 100%; object-fit: cover; }
   .playing .bigart { animation: breathe 3s ease-in-out infinite; } @keyframes breathe { 50% { box-shadow: 0 0 60px rgba(var(--cyan-rgb), .45); } }
