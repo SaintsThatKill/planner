@@ -1,6 +1,6 @@
 // Black Wall: the pages open offline; live data always comes from the network. publish.mjs fills in the version and file list.
-const CACHE = 'blackwall-1a00bd9a-i2';
-const SHELL = ["./","./index.html","./connected.html","./chart.html","./intel.html","./app.js?v=1a00bd9a","./chart.js?v=1a00bd9a","./intelHost.js?v=1a00bd9a","./gate.js?v=1a00bd9a","./connected.js?v=1a00bd9a","./app.js?account&v=1a00bd9a","./look.css?v=1","./look.js?v=1","./manifest.webmanifest?v=2","./icon-192.png?v=2","./icon-180.png?v=2"];
+const CACHE = 'blackwall-e9e84156-i2';
+const SHELL = ["./","./index.html","./connected.html","./chart.html","./intel.html","./app.js?v=e9e84156","./chart.js?v=e9e84156","./intelHost.js?v=e9e84156","./gate.js?v=e9e84156","./connected.js?v=e9e84156","./app.js?account&v=e9e84156","./look.css?v=1","./look.js?v=1","./manifest.webmanifest?v=2","./icon-192.png?v=2","./icon-180.png?v=2"];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('blackwall-') && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {
