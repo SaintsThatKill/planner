@@ -1851,3 +1851,56 @@ $('miniPP').innerHTML = IC.play; $('miniNext').innerHTML = IC.next; $('pp').inne
 window.addEventListener('online', () => { if (signedIn()) pullRemote().catch(() => {}); });
 // Test builds only: show the sound-check link when that page is served next to the app (never on the live site).
 fetch('seekcheck.html', { method: 'HEAD', cache: 'no-store' }).then((r) => { if (r.ok) $('soundCheckLine').hidden = false; }).catch(() => {});
+
+// Export copies only. Original audio and cloud backup state are unchanged.
+{
+  const button = $('driveSongs'), note = $('driveStatus');
+  let batch = [], ids = [], offset = 0, working = false;
+  function resetDrive() {
+    batch = []; ids = []; offset = 0;
+    button.textContent = 'Save songs to Files';
+    $('driveReset').hidden = true;
+  }
+  $('driveReset').onclick = () => { if (!working) { resetDrive(); note.textContent = ''; } };
+  button.onclick = async () => {
+    if (working) return;
+    working = true; button.disabled = true;
+    try {
+      if (batch.length) {
+        if (navigator.canShare?.({files:batch})) {
+          await navigator.share({files:batch});
+        } else {
+          const url = URL.createObjectURL(batch[0]), a = document.createElement('a');
+          a.href = url; a.download = batch[0].name; document.body.append(a); a.click(); a.remove();
+          setTimeout(() => URL.revokeObjectURL(url),60000);
+        }
+        offset += batch.length; batch = [];
+        note.textContent = 'Check Files for your copies. ' + (ids.length-offset) + ' songs remaining.';
+        if (offset === ids.length) resetDrive();
+        else button.textContent = 'Prepare next songs';
+        return;
+      }
+      if (!ids.length) ids = lib.tracks.filter(t=>t.kind !== 'video' && onPhone.has(t.id)).map(t=>t.id);
+      if (!ids.length) { note.textContent = 'Download songs to this phone first.'; return; }
+      $('driveReset').hidden = false;
+      let size = 0;
+      const ready = [];
+      for (let i=offset; i<ids.length && ready.length<10; i++) {
+        const t=byId(ids[i]), blob=t && onPhone.has(t.id) && await fileGet(t.id);
+        if (!blob) throw Error('Library changed. Reset the export and try again.');
+        if (ready.length && size+blob.size>80000000) break;
+        const mime=blob.type || t.mime || 'audio/mpeg';
+        const ext=({'audio/mp4':'m4a','audio/wav':'wav','audio/flac':'flac','audio/aac':'aac','audio/ogg':'ogg'})[mime] || 'mp3';
+        const name=(t.fileName || (t.title || 'Song')+'.'+ext).replace(/[\\/:*?"<>|]/g,'_');
+        const file=new File([blob],String(i+1).padStart(3,'0')+' - '+name,{type:mime});
+        if (ready.length && !navigator.canShare?.({files:[...ready,file]})) break;
+        ready.push(file); size+=file.size;
+      }
+      batch=ready;
+      const share=navigator.canShare?.({files:batch});
+      button.textContent = (share?'Share ':'Download ') + batch.length + (batch.length===1?' song':' songs');
+      note.textContent = share?'Choose Save to Files → iCloud Drive → Brain Dance, or run your Save to Brain Dance shortcut.':'Save the downloaded copy in iCloud Drive → Brain Dance.';
+    } catch(e) { note.textContent=e.name==='AbortError'?'Cancelled. Tap again to retry.':e.message; }
+    finally { working=false; button.disabled=false; }
+  };
+}
