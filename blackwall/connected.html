@@ -82,11 +82,11 @@ input::placeholder { color: #6e4a4f; }
 <section id="host" class="hoststrip" aria-label="Account">
 <style>.hoststrip{margin:0 16px 10px;padding:8px 12px;border:1px solid #3a1419;border-radius:8px;background:#12060a;font-size:13px}
 .hoststrip .r{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.hoststrip a{color:inherit}.hoststrip .m{opacity:.8}</style>
-<div class="r"><span id="hostWho" class="m" role="status">Checking your planner sign-in…</span>
-<label class="m" id="hostRelayL" hidden><input type="checkbox" id="hostRelay" style="width:auto"> Shadow stop requests</label></div></section>
+<details open id="accountFold"><summary style="cursor:pointer;padding:6px 0">Account · paper only</summary><div class="r"><span id="hostWho" class="m" role="status">Checking your planner sign-in…</span>
+<label class="m" id="hostRelayL" hidden><input type="checkbox" id="hostRelay" style="width:auto"> Shadow stop requests</label></div></details></section>
 <main id="view" class="view" aria-live="polite"></main>
 <div class="foot mono" id="foot">PAPER ONLY / NO ACCOUNT CONNECTED</div>
 </div>
 <div class="sheet" id="sheet" hidden><div role="dialog" aria-label="Settings" id="sheetBody"></div></div>
-<script type="module" src="./connected.js?v=36f4ef1a"></script>
+<script type="module" src="./connected.js?v=1a00bd9a"></script>
 <script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(function(){})</script></body></html>
