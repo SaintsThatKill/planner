@@ -1852,55 +1852,106 @@ window.addEventListener('online', () => { if (signedIn()) pullRemote().catch(() 
 // Test builds only: show the sound-check link when that page is served next to the app (never on the live site).
 fetch('seekcheck.html', { method: 'HEAD', cache: 'no-store' }).then((r) => { if (r.ok) $('soundCheckLine').hidden = false; }).catch(() => {});
 
-// Export copies only. Original audio and cloud backup state are unchanged.
+// SPS MUSIC: compare file contents locally. A share is not proof of a save.
 {
-  const button = $('driveSongs'), note = $('driveStatus');
-  let batch = [], ids = [], offset = 0, working = false;
-  function resetDrive() {
-    batch = []; ids = []; offset = 0;
-    button.textContent = 'Export to SPS MUSIC';
-    $('driveReset').hidden = true;
-  }
-  $('driveReset').onclick = () => { if (!working) { resetDrive(); note.textContent = ''; } };
-  button.onclick = async () => {
-    if (working) return;
-    working = true; button.disabled = true;
-    try {
-      if (batch.length) {
-        if (navigator.canShare?.({files:batch})) {
-          await navigator.share({files:batch});
-        } else {
-          const url = URL.createObjectURL(batch[0]), a = document.createElement('a');
-          a.href = url; a.download = batch[0].name; document.body.append(a); a.click(); a.remove();
-          setTimeout(() => URL.revokeObjectURL(url),60000);
-        }
-        offset += batch.length; batch = [];
-        note.textContent = 'Check iCloud Drive → SPS MUSIC for your copies. ' + (ids.length-offset) + ' songs remaining.';
-        if (offset === ids.length) resetDrive();
-        else button.textContent = 'Prepare next songs';
-        return;
-      }
-      if (!ids.length) ids = lib.tracks.filter(t=>t.kind !== 'video' && onPhone.has(t.id)).map(t=>t.id);
-      if (!ids.length) { note.textContent = 'Download songs to this phone first.'; return; }
-      $('driveReset').hidden = false;
-      let size = 0;
-      const ready = [];
-      for (let i=offset; i<ids.length && ready.length<10; i++) {
-        const t=byId(ids[i]), blob=t && onPhone.has(t.id) && await fileGet(t.id);
-        if (!blob) throw Error('Library changed. Reset the export and try again.');
-        if (ready.length && size+blob.size>80000000) break;
-        const mime=blob.type || t.mime || 'audio/mpeg';
-        const ext=({'audio/mp4':'m4a','audio/wav':'wav','audio/flac':'flac','audio/aac':'aac','audio/ogg':'ogg'})[mime] || 'mp3';
-        const name=(t.fileName || (t.title || 'Song')+'.'+ext).replace(/[\\/:*?"<>|]/g,'_');
-        const file=new File([blob],String(i+1).padStart(3,'0')+' - '+name,{type:mime});
-        if (ready.length && !navigator.canShare?.({files:[...ready,file]})) break;
-        ready.push(file); size+=file.size;
-      }
-      batch=ready;
-      const share=navigator.canShare?.({files:batch});
-      button.textContent = (share?'Share ':'Download ') + batch.length + (batch.length===1?' song':' songs');
-      note.textContent = share?'Choose Save to Files → iCloud Drive → SPS MUSIC.':'Save the downloaded copy in iCloud Drive → SPS MUSIC.';
-    } catch(e) { note.textContent=e.name==='AbortError'?'Cancelled. Tap again to retry.':e.message; }
-    finally { working=false; button.disabled=false; }
-  };
+ const btn=$('driveSongs'), note=$('driveStatus'), reset=$('driveReset'), scan=$('driveScan'), pick=$('driveFiles'), folder=$('driveFolder'), dir=$('driveDirectory'), confirm=$('driveConfirm'), retry=$('driveRetry');
+ const key='sps-music-saved-v1';
+ let queue=[], batch=[], pending=false, busy=false, skipped=0, checked=false;
+ const sayDrive=s=>note.textContent=s;
+ const hash=async f=>{
+   const bytes=await crypto.subtle.digest('SHA-256',await f.arrayBuffer());
+   return Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('');
+ };
+ const saved=async()=>new Set(await kvGet(key)||[]);
+ async function remember(values,replace=false){
+   const seen=replace?new Set():await saved();
+   values.forEach(v=>seen.add(v));
+   await kvPut(key,[...seen]);
+ }
+ function renderDrive(){
+   const active=queue.length>0;
+   for(const b of [btn,reset,scan,folder,confirm,retry])b.disabled=busy;
+   scan.hidden=active;folder.hidden=active||!('webkitdirectory' in dir);
+   confirm.hidden=retry.hidden=!pending;
+   btn.hidden=pending;reset.hidden=!active||pending;
+   btn.textContent=batch.length?(navigator.canShare?.({files:batch})?'Share ':'Download ')+batch.length+(batch.length===1?' song':' songs'):active?'Prepare next songs':'Export missing songs';
+ }
+ async function work(fn){
+   if(busy)return;
+   busy=true;renderDrive();
+   try{await fn()}catch(e){sayDrive(e.name==='AbortError'?'Cancelled. Nothing marked saved.':e.message||'Could not read files. Try again.')}
+   finally{busy=false;renderDrive()}
+ }
+ function clearQueue(){queue=[];batch=[];pending=false;skipped=0}
+ reset.onclick=()=>{if(!busy){clearQueue();sayDrive('Saved songs are still remembered.')}};
+ scan.onclick=()=>pick.click();folder.onclick=()=>dir.click();
+ for(const input of [pick,dir])input.onchange=()=>work(async()=>{
+   const files=Array.from(input.files);input.value='';
+   if(!files.length)return;
+   if(input===dir && files.some(f=>f.webkitRelativePath.split('/')[0].toUpperCase()!=='SPS MUSIC'))throw Error('Choose the SPS MUSIC folder.');
+   const marks=[];
+   for(const f of files){
+     sayDrive('Checking existing files · '+(marks.length+1)+' / '+files.length);
+     marks.push(await hash(f));
+   }
+   await remember(marks,input===dir);
+   checked=true;
+   sayDrive('Checked '+marks.length+' files. Tap Export missing songs.');
+ });
+ confirm.onclick=()=>work(async()=>{
+   if(!pending)return;
+   await remember(queue.slice(0,batch.length).map(x=>x.digest));
+   queue.splice(0,batch.length);batch=[];pending=false;
+   sayDrive(queue.length?queue.length+' songs left.':'Finished. Already saved songs will be skipped.');
+ });
+ retry.onclick=()=>{if(!busy){pending=false;batch=[];sayDrive('Nothing marked saved. Reset to check Files again, or prepare the same songs.');renderDrive()}};
+ btn.onclick=()=>work(async()=>{
+   if(batch.length){
+     if(navigator.canShare?.({files:batch}))await navigator.share({files:batch});
+     else{
+       if(batch.length!==1)throw Error('Reset and prepare again for single downloads.');
+       const url=URL.createObjectURL(batch[0]),a=document.createElement('a');
+       a.href=url;a.download=batch[0].name;document.body.append(a);a.click();a.remove();
+       setTimeout(()=>URL.revokeObjectURL(url),60000);
+     }
+     pending=true;sayDrive('Did all '+batch.length+' files save to SPS MUSIC? Confirm only after checking Files.');return;
+   }
+   if(!queue.length){
+     const seen=await saved();
+     if(!checked&&!seen.size){
+       if(!window.confirm('If SPS MUSIC already has songs, cancel and check the folder or select existing files first. Continue with an empty folder?'))return;
+       checked=true;
+     }
+     const songs=lib.tracks.filter(t=>t.kind!=='video'&&onPhone.has(t.id));
+     if(!songs.length)return sayDrive('Download songs to this phone first.');
+     const next=[];skipped=0;
+     for(const [i,t] of songs.entries()){
+       sayDrive('Checking songs · '+(i+1)+' / '+songs.length);
+       const blob=await fileGet(t.id);
+       if(!blob)throw Error('Library changed. Check again.');
+       const digest=await hash(blob);
+       if(seen.has(digest)){skipped++;continue}
+       seen.add(digest);next.push({id:t.id,digest});
+     }
+     queue=next;
+     if(!queue.length)return sayDrive('All songs already accounted for. No downloads needed.');
+   }
+   let size=0;
+   const ready=[];
+   for(const item of queue){
+     const t=byId(item.id),blob=t&&await fileGet(t.id);
+     if(!blob||await hash(blob)!==item.digest)throw Error('Library changed. Reset and try again.');
+     if(ready.length&&size+blob.size>80000000)break;
+     const mime=blob.type||t.mime||'audio/mpeg';
+     const ext=({'audio/mp4':'m4a','audio/wav':'wav','audio/flac':'flac','audio/aac':'aac','audio/ogg':'ogg'})[mime]||'mp3';
+     const name=(t.fileName||(t.title||'Song')+'.'+ext).replace(/[\\/:*?"<>|]/g,'_');
+     const file=new File([blob],item.digest.slice(0,10)+' - '+name,{type:mime});
+     if(ready.length&&!navigator.canShare?.({files:[...ready,file]}))break;
+     ready.push(file);size+=file.size;
+     if(ready.length===10)break;
+   }
+   batch=ready;
+   sayDrive(skipped+' already saved or repeated · '+queue.length+' remaining. Save to Files → iCloud Drive → SPS MUSIC.');
+ });
+ renderDrive();
 }
