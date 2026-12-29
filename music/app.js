@@ -705,7 +705,25 @@ async function toWav(blob, seconds) {
 const noExact = new WeakSet();     // song files that can't be decoded here (permanent): don't decode again on every drag
 let pcmFor = null, exact = null;   // pcmFor: track id now playing from its exact copy; exact: one preparation at a time
 let skipping = 0, sourceRequest = 0;
-try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+// Claim playback only when actually playing. Recover only an OS interruption,
+ // never an explicit media pause, end of track, or a different track.
+let interruptedTrack=null;
+au.addEventListener('playing',()=>{
+ try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch{}
+});
+try{
+ const session=navigator.audioSession;
+ session?.addEventListener('statechange',()=>{
+   if(session.state==='interrupted'){
+     interruptedTrack=!au.paused?au.currentSrc:null;
+     checkpoint(true);
+   }else if(session.state==='active'&&interruptedTrack){
+     const src=interruptedTrack;interruptedTrack=null;
+     if(src===au.currentSrc&&au.paused&&!au.ended&&!au.error)au.play().catch(()=>say('playerNote','Tap play to resume.'));
+   }
+ });
+}catch{}
+
 au.addEventListener('stalled', () => {
   const src = au.src;
   setTimeout(() => {
@@ -952,10 +970,10 @@ function setSession(t) {
 }
 if ('mediaSession' in navigator) {
   const h = (a, f) => { try { navigator.mediaSession.setActionHandler(a, f); } catch { /* unsupported */ } };
-  h('play', () => playNow()); h('pause', () => act().pause());
+  h('play', () => playNow()); h('pause', () => {interruptedTrack=null;act().pause()});
   h('previoustrack', () => prev()); h('nexttrack', () => next());
   h('seekto', (e) => seekTo(clipStart(cur()) + e.seekTime));
-  h('stop', () => act().pause());
+  h('stop', () => {interruptedTrack=null;act().pause()});
 }
 let lastPos = 0;
 function tick(force) {
@@ -1407,7 +1425,7 @@ function vizFrame(ts) {
   const dpr = Math.min(2, window.devicePixelRatio || 1), size = Math.max(200, Math.min(900, Math.round((vizC.clientWidth || 300) * dpr)));
   if (vizC.width !== size) { vizC.width = size; vizC.height = size; }
   const W = size, H = size, x = vctx, el = act(), playing = !el.paused, pos = el.currentTime || 0, env = envs.get(t.id);
-  const light = document.documentElement.dataset.mode === 'light', pal = (vizImg && vizPal) || themePal();
+  const light = document.documentElement.dataset.mode === 'light', pal = (vizImg && vizPal) || [themePal()[0],themePal()[1], [255,217,222]];
   const s0 = clipStart(t), e0 = clipEnd(t, fullLen(el)) || Infinity;
   const val = (s) => (s < s0 || s > e0 ? 0 : Math.max(0, Math.min(1, env ? envAt(env, s) : synth(s))));
   const nowE = val(pos); avgE = avgE * 0.94 + nowE * 0.06;
@@ -1432,11 +1450,11 @@ function vizFrame(ts) {
     for (let i = 0; i < N; i++) { const h = Math.max(2 * dpr, amp * Math.min(1, lv[i]) * (pi === 2 ? 0.82 : 1)); x.fillRect(i * bw + off + bw * 0.16, mid - h / 2, bw * 0.68, h); }
   });
   x.globalCompositeOperation = 'source-over';
-  // glitch: torn slices + a flash line on hits
+  // glitch: torn slices on hits
   if (g > 0.05) {
     const n = 1 + Math.floor(g * 5);
     for (let k = 0; k < n; k++) { const y = Math.random() * H, hS = (4 + Math.random() * 28) * dpr, dx = (Math.random() - 0.5) * 44 * g * dpr; x.drawImage(vizC, 0, y, W, hS, dx, y, W, hS); }
-    x.fillStyle = `rgba(${pal[1].join(',')},${0.18 * g})`; x.fillRect(0, Math.random() * H, W, 3 * dpr);
+
   }
   x.fillStyle = light ? 'rgba(0,0,0,0.04)' : 'rgba(0,0,0,0.22)';
   for (let y = 0; y < H; y += 3 * dpr) x.fillRect(0, y, W, dpr);
