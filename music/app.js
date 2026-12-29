@@ -421,7 +421,7 @@ const linkLoad = async () => {
     linkLoadCancel = () => reject(new Error('Import stopped'));
     timer = setTimeout(() => reject(new Error('Importer took too long to load. Try again')), 15000);
   });
-  try { return await Promise.race([import('./importer.js?v=6' + suffix), interrupted]); }
+  try { return await Promise.race([import('./importer.js?v=52' + suffix), interrupted]); }
   finally { clearTimeout(timer); linkLoadCancel = null; }
 };
 // Never silent: while the sheet is open, any uncaught error is shown in it.
@@ -515,6 +515,13 @@ $('linkMineBox').onchange = () => {
   shortcutTrust = $('linkMineBox').checked; kvPut('shortcutTrust', shortcutTrust).catch(() => {});
   if (shortcutTrust && (stagedMedia || stagedMulti)) $('linkRights').checked = true;
 };
+const macAddress = $('bdMac');
+if (macAddress) {
+  try { macAddress.value = localStorage.getItem('bdMacAddress') || ''; } catch {}
+  macAddress.onchange = () => {
+    try { localStorage.setItem('bdMacAddress', macAddress.value.trim()); } catch {}
+  };
+}
 $('linkClose').onclick = () => { clipGen++; linkSession++; linkLoadCancel?.(); linkCtl?.cancel(); linkReset(); discardMedia(); $('linkSheet').hidden = true; };
 $('linkStop').onclick = () => {
   if (linkCtl?.saving()) return say($('linkNote'), linkSaving, 0);
@@ -589,7 +596,7 @@ $('linkGo').onclick = async () => {
     const imp = linkCtl ? null : await linkLoad();
     if (my !== linkSession) return;
     linkCtl ||= imp.createLinkController({ fetch: (...a) => fetch(...a), File, canKeepFiles, onSaving: () => { $('linkStop').hidden = true; }, verifyPlayable, importFiles, libHas, status: (t) => say(note, t.replace(/(\d+) bytes( of (\d+))?/, (m, a, b, c) => `${fmtB(+a)}${c ? ` of ${fmtB(+c)}` : ''}`), 0) });
-    const r = await linkCtl.start({ url, as, rights, local });
+    const r = await linkCtl.start({ url, as, rights, local, mac: macAddress?.value.trim() });
     if (my !== linkSession) return;                                    // sheet was closed meanwhile: never touch a newer link (＋ Add's note shows the save)
     say(note, r.message, 0);
     if (r.status === 'imported' && $('linkUrl').value.trim() === url && stagedMedia === local) { discardMedia(); $('linkUrl').value = ''; }
