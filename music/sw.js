@@ -1,5 +1,5 @@
 // Music app: the page itself works offline. Your songs/videos live in the app's own phone storage (IndexedDB), not in this cache.
-const CACHE = 'music-v50';
+const CACHE = 'music-v51';
 // cache: 'reload' on install: never fill a new shell from the browser's HTTP cache (an older index.html would mix versions).
 const SHELL = ['./', './index.html', './app.js?v=50', './look.css?v=1', './look.js?v=1', './importer.js?v=6', './zipImport.js?v=3', './shortcutParse.js?v=1', './manifest.webmanifest?v=4', './icon-192.png?v=4', './icon-512.png?v=4', './icon-180.png?v=4'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(new URL(u, location.href), { cache: 'reload' })))).then(() => self.skipWaiting())); });
