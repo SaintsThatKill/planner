@@ -1156,8 +1156,8 @@ function openTrack(id, focusPl = false) {
   $('tsPl').innerHTML = lib.playlists.length ? lib.playlists.map((p) => `<option value="${p.id}">${esc(p.name)}${p.ids.includes(id) ? ' ✓' : ''}</option>`).join('') + '<option value="__new">＋ New playlist…</option>' : '<option value="__new">＋ New playlist…</option>';
   const here = onPhone.has(id);
   $('tsInfo').textContent = `${t.fileName || ''} · ${fmtB(t.size || 0)}${t.duration ? ` · ${fmtT(t.duration)}` : ''} · ${here ? 'on this phone' : 'not on this phone'}${t.cloud ? ' · backed up ☁' : ''} · played ${t.plays || 0}×`;
-  $('tsWhere').textContent = here ? (t.size > CLOUD_MAX && !t.cloud ? `Too big for the cloud backup (${fmtB(t.size)}). To get it on another phone or iPad: 📤 Send / save a copy → AirDrop it, or Save to Files → iCloud Drive. Then on the other device add it with ＋ Add music & videos and it links up automatically (same file name).` : '')
-    : `This one's on your other device${t.cloud ? ' and in your backup: tap ⬇ to download it' : ''}. ${t.cloud ? 'Or' : 'To get it here'}: on that device tap ⋯ → 📤 Send / save a copy (AirDrop, or Save to Files → iCloud Drive), then tap 📎 below and pick it.`;
+  $('tsWhere').textContent = here ? (t.size > CLOUD_MAX && !t.cloud ? `Too big for the cloud backup (${fmtB(t.size)}). To get it on another phone or iPad: 📤 Send / save a copy → AirDrop it, or Save to Files → iCloud Drive → SPS MUSIC. Then on the other device add it with ＋ Add music & videos and it links up automatically (same file name).` : '')
+    : `This one's on your other device${t.cloud ? ' and in your backup: tap ⬇ to download it' : ''}. ${t.cloud ? 'Or' : 'To get it here'}: on that device tap ⋯ → 📤 Send / save a copy (AirDrop, or Save to Files → iCloud Drive → SPS MUSIC), then tap 📎 below and pick it.`;
   $('cropStart').value = Number(t.trimStart) ? fmtT(t.trimStart) : ''; $('cropEnd').value = Number(t.trimEnd) ? fmtT(t.trimEnd) : '';
   $('cropStart').placeholder = '0:00'; $('cropEnd').placeholder = t.duration ? fmtT(t.duration) : 'end';
   $('cropNowS').hidden = $('cropNowE').hidden = id !== curId; $('cropReset').hidden = !cropped(t);
@@ -1201,7 +1201,7 @@ $('tsActions').onclick = async (e) => {
       if (!b._file) {   // tap 1: get the file ready; tap 2 opens the share sheet (iPhone only allows Share straight from a tap)
         const blob = await fileGet(t.id); if (!blob) throw new Error('Not on this phone.');
         b._file = new File([blob], t.fileName || `${t.title}${t.kind === 'video' ? '.mp4' : '.mp3'}`, { type: blob.type || t.mime || 'application/octet-stream' });
-        b.textContent = '📤 Tap again to send'; say('tsNote', `Ready (${fmtB(t.size)}). Tap again, then pick AirDrop or Save to Files → iCloud Drive.`, 0); return;
+        b.textContent = '📤 Tap again to send'; say('tsNote', `Ready (${fmtB(t.size)}). Tap again, then pick AirDrop or Save to Files → iCloud Drive → SPS MUSIC.`, 0); return;
       }
       const f = b._file;
       if (navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f], title: t.title }); say('tsNote', 'Sent. On the other device, add it with ＋ Add music & videos.', 0); } catch (err) { if (err.name !== 'AbortError') throw err; } }
@@ -1858,7 +1858,7 @@ fetch('seekcheck.html', { method: 'HEAD', cache: 'no-store' }).then((r) => { if 
   let batch = [], ids = [], offset = 0, working = false;
   function resetDrive() {
     batch = []; ids = []; offset = 0;
-    button.textContent = 'Save songs to Files';
+    button.textContent = 'Export to SPS MUSIC';
     $('driveReset').hidden = true;
   }
   $('driveReset').onclick = () => { if (!working) { resetDrive(); note.textContent = ''; } };
@@ -1875,7 +1875,7 @@ fetch('seekcheck.html', { method: 'HEAD', cache: 'no-store' }).then((r) => { if 
           setTimeout(() => URL.revokeObjectURL(url),60000);
         }
         offset += batch.length; batch = [];
-        note.textContent = 'Check Files for your copies. ' + (ids.length-offset) + ' songs remaining.';
+        note.textContent = 'Check iCloud Drive → SPS MUSIC for your copies. ' + (ids.length-offset) + ' songs remaining.';
         if (offset === ids.length) resetDrive();
         else button.textContent = 'Prepare next songs';
         return;
@@ -1899,7 +1899,7 @@ fetch('seekcheck.html', { method: 'HEAD', cache: 'no-store' }).then((r) => { if 
       batch=ready;
       const share=navigator.canShare?.({files:batch});
       button.textContent = (share?'Share ':'Download ') + batch.length + (batch.length===1?' song':' songs');
-      note.textContent = share?'Choose Save to Files → iCloud Drive → Brain Dance, or run your Save to Brain Dance shortcut.':'Save the downloaded copy in iCloud Drive → Brain Dance.';
+      note.textContent = share?'Choose Save to Files → iCloud Drive → SPS MUSIC.':'Save the downloaded copy in iCloud Drive → SPS MUSIC.';
     } catch(e) { note.textContent=e.name==='AbortError'?'Cancelled. Tap again to retry.':e.message; }
     finally { working=false; button.disabled=false; }
   };
