@@ -1159,9 +1159,29 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { up
 // update myself when a new version is published
 (() => {
   const hash = (t) => { let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return h; };
-  const latest = () => Promise.all(['./?check=', './app.js?check='].map((u) => fetch(u + Date.now(), { cache: 'no-store' }).then((r) => r.text()).catch(() => ''))).then((ts) => hash(ts.join('')));
-  let mine = null; latest().then((h) => { mine = h; });
-  document.addEventListener('visibilitychange', async () => { if (document.visibilityState !== 'visible' || mine === null) return; const now = await latest(); if (now !== mine) location.reload(); });
+  const latest = async () => {
+    try {
+      const parts = await Promise.all(['./?check=', './app.js?check='].map(async (u,i) => {
+        const r = await fetch(u + Date.now(), { cache:'no-store' });
+        if (!r.ok || r.redirected || !(i ? /javascript/i : /text\/html/i).test(r.headers.get('content-type') || '')) return null;
+        return (await r.text()).trim() || null;
+      }));
+      return parts.every(Boolean) ? hash(JSON.stringify(parts)) : null;
+    } catch { return null; }
+  };
+  let mine = null, checking = false;
+  async function check() {
+    if (checking || document.visibilityState !== 'visible') return;
+    checking = true;
+    try {
+      const current = await latest();
+      if (current === null) return;
+      if (mine === null) mine = current;
+      else if (current !== mine && document.visibilityState === 'visible') location.reload();
+    } finally { checking = false; }
+  }
+  check();
+  document.addEventListener('visibilitychange', check);
 })();
 
 // ── Image Studio: ChatGPT-style image chats on your OpenAI key ──
