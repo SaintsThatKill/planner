@@ -704,12 +704,60 @@ async function toWav(blob, seconds) {
 }
 const noExact = new WeakSet();     // song files that can't be decoded here (permanent): don't decode again on every drag
 let pcmFor = null, exact = null;   // pcmFor: track id now playing from its exact copy; exact: one preparation at a time
-let skipping = 0;
-async function playIndex(i, autoplay = true) {
+let skipping = 0, sourceRequest = 0;
+try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+au.addEventListener('stalled', () => {
+  const src = au.src;
+  setTimeout(() => {
+    if (src === au.src && !au.paused && au.readyState < 3)
+      say('playerNote', 'Audio stalled. Waiting for data.');
+  }, 3000);
+});
+// Device-only recovery. Never fetch media or start playback on launch.
+function resumeKey() {
+  const session = JSON.parse(localStorage.getItem('planner-session') || 'null');
+  if (session && !session.user?.id) return null;
+  return 'bd-resume-v1:' + (session?.user?.id || 'offline');
+}
+let checkpointAt = -Infinity, playbackOwner = null;
+function checkpoint(force = false) {
+  try {
+    if (!curId || queue[qi] !== curId || au.seeking || !au.readyState || au.currentSrc !== curUrl) return;
+    if (!force && performance.now() - checkpointAt < 5000) return;
+    const key = resumeKey();
+    if (!key || key !== playbackOwner) return;
+    const pos = au.currentTime;
+    if (au.ended) { localStorage.removeItem(key); return; }
+    if (!Number.isFinite(pos) || pos < 1) return;
+    localStorage.setItem(key, JSON.stringify({id:curId, pos, queue, baseOrder, qi, ctxName}));
+    checkpointAt = performance.now();
+  } catch { /* private storage unavailable */ }
+}
+function recovery() {
+  try {
+    const key = resumeKey(), saved = key && JSON.parse(localStorage.getItem(key));
+    if (!saved || !Number.isFinite(saved.pos) || saved.pos < 1 || !Array.isArray(saved.queue)
+        || !Number.isInteger(saved.qi) || saved.queue[saved.qi] !== saved.id
+        || !byId(saved.id) || !onPhone.has(saved.id)) return null;
+    const ids = new Set(lib.tracks.map(t => t.id));
+    return {queue:saved.queue.filter(id => ids.has(id)), index:saved.queue.slice(0,saved.qi).filter(id => ids.has(id)).length,
+      base:(Array.isArray(saved.baseOrder) ? saved.baseOrder : saved.queue).filter(id => ids.has(id)),
+      name:typeof saved.ctxName === 'string' ? saved.ctxName : '', pos:saved.pos};
+  } catch { return null; }
+}
+au.addEventListener('timeupdate', () => checkpoint());
+for (const event of ['pause','ended','seeked']) au.addEventListener(event, () => checkpoint(true));
+window.addEventListener('pagehide', () => checkpoint(true));
+document.addEventListener('visibilitychange', () => { if (document.hidden) checkpoint(true); });
+async function playIndex(i, autoplay = true, resumePos = 0) {
+  let owner = null;
+  try { owner = resumeKey(); } catch { /* storage disabled */ }
   const t = byId(queue[i]); if (!t) return;
+  const request = ++sourceRequest;
   qi = i;
   let blob = null;
   try { blob = await blobFor(t, 'playerNote'); } catch (err) { say('playerNote', err.message); }
+  if (request !== sourceRequest || queue[i] !== t.id) return;
   if (!blob) {
     say('addNote', `"${t.title}" isn't on this phone${t.cloud ? '' : ' (add the file here, or back it up from the phone that has it)'}. Skipping.`);
     if (++skipping < queue.length && i + 1 < queue.length) return playIndex(i + 1, autoplay);
@@ -726,7 +774,16 @@ async function playIndex(i, autoplay = true) {
   if (watching !== wantWatch) { vid.pause(); watching = wantWatch; vid.hidden = !watching; $('bigArt').hidden = watching; }
   au.src = curUrl; au.playbackRate = speed;
   if (watching) { vid.src = curUrl; vid.playbackRate = speed; } else if (vid.getAttribute('src')) { vid.removeAttribute('src'); vid.load(); }
-  startAt(act(), clipStart(t));
+  playbackOwner = owner;
+  checkpointAt = -Infinity;
+  if (resumePos) {
+    const restore = () => {
+      if (request !== sourceRequest || curId !== t.id || au.currentSrc !== curUrl) return;
+      const end = clipEnd(t, au.duration);
+      startAt(au, end && resumePos >= end - 0.2 ? clipStart(t) : Math.max(clipStart(t), resumePos));
+    };
+    if (au.readyState >= 1) restore(); else au.addEventListener('loadedmetadata', restore, {once:true});
+  } else startAt(act(), clipStart(t));
   t.plays = (t.plays || 0) + 1; t.lastPlayed = Date.now();
   lib.recent = [t.id, ...(lib.recent || []).filter((x) => x !== t.id)].slice(0, 60);
   saveLib();
@@ -738,6 +795,13 @@ async function playNow() {
   try { await act().play(); unlocked = true; } catch (err) { say('playerNote', err.name === 'NotAllowedError' ? 'Tap ▶ to start.' : `Can't play this file: ${err.message || err.name}`); renderNow(); }
 }
 function togglePlay() {
+  if (!curId && !sourceRequest) {
+    const saved = recovery();
+    if (saved) {
+      queue = saved.queue; baseOrder = saved.base; ctxName = saved.name;
+      return playIndex(saved.index, true, saved.pos);
+    }
+  }
   if (!curId) { const ids = visibleIds(); if (ids.length) playList(ids, 0, tabName()); return; }
   if (act().paused) playNow(); else act().pause();
 }
@@ -934,7 +998,16 @@ setInterval(() => { if (sleepAt && Date.now() >= sleepAt) tick(); }, 15000);
 const artHtml = (id, fallback) => (arts.get(id) ? `<img src="${arts.get(id)}" alt="">` : fallback);
 function renderNow() {
   const t = cur(), playing = !!t && !act().paused;
-  $('mini').hidden = !t;
+  const saved = !t && !sourceRequest && recovery();
+  $('miniNext').hidden = !!saved;
+  $('mini').hidden = !t && !saved;
+  if (saved) {
+    const item = byId(saved.queue[saved.index]);
+    $('miniArt').innerHTML = artHtml(item.id, item.kind === 'video' ? '🎬' : '♪');
+    $('miniT').textContent = item.title;
+    $('miniA').textContent = 'Resume · ' + fmtT(saved.pos);
+    $('miniPP').innerHTML = IC.play;
+  }
   if (!t) return;
   $('miniArt').innerHTML = artHtml(t.id, t.kind === 'video' ? '🎬' : '♪');
   $('miniT').textContent = t.title; $('miniA').textContent = t.artist || (t.kind === 'video' ? 'Video' : '');
@@ -957,7 +1030,7 @@ function renderNow() {
 }
 $('miniPP').onclick = (e) => { e.stopPropagation(); togglePlay(); };
 $('miniNext').onclick = (e) => { e.stopPropagation(); next(); };
-$('mini').onclick = () => { $('player').hidden = false; renderNow(); vizStart(); };
+$('mini').onclick = () => { if (!curId) return togglePlay(); $('player').hidden = false; renderNow(); vizStart(); };
 $('closePlayer').onclick = () => { $('player').hidden = true; };
 // ±10 s, kept inside the song's crop
 function jump(sec) { const t = cur(); if (!t) return; const s = clipStart(t), e = clipEnd(t, fullLen()); seekTo(Math.max(s, Math.min(act().currentTime + sec, (e || Infinity) - 0.5))); }
@@ -1530,6 +1603,7 @@ async function runCommand(c) {
   }
   return `Unknown command ${a}`;
 }
+const handledCommands = new Map();
 let polling = false, lastSeen = 0, stateRowId = null;
 async function pollShadow() {
   if (polling || !signedIn() || !navigator.onLine) return; polling = true;
@@ -1538,6 +1612,9 @@ async function pollShadow() {
     for (const r of rows || []) {
       await sdb('DELETE', `items?id=eq.${r.id}`).catch(() => {});
       if (Date.now() - new Date(r.created_at).getTime() > 10 * 60e3) continue;   // stale: don't surprise him later
+      for (const [id,time] of handledCommands) if (Date.now()-time > 600000) handledCommands.delete(id);
+      if (handledCommands.has(r.id)) continue;
+      handledCommands.set(r.id,Date.now());
       const res = await runCommand(r.data || {}).catch((err) => `Failed: ${err.message}`);
       say('addNote', `Shadow: ${res}.`); say('playerNote', `Shadow: ${res}.`);
     }
@@ -1767,7 +1844,7 @@ $('miniPP').innerHTML = IC.play; $('miniNext').innerHTML = IC.next; $('pp').inne
     await Promise.all(lib.tracks.map(async (t) => { const a = await kvGet(`art:${t.id}`); if (a) arts.set(t.id, a); }));
     await Promise.all(lib.playlists.map(async (p) => { const a = await kvGet(`plart:${p.id}`); if (a) plArts.set(p.id, a); }));
   } catch (err) { say('addNote', `Phone storage problem: ${err.message || err}`, 0); }
-  render();
+  render(); renderNow();
   if (signedIn()) { pullRemote().catch(() => {}); loadTheme(); pollShadow(); }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
