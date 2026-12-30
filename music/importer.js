@@ -140,8 +140,21 @@ export function createLinkController(d) {
         if(!/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.ts\.net:8879(?:\/music)?\/?$/i.test(mac))
           return out('rejected','Use the private https address ending in .ts.net:8879/music/');
         say('Preparing your file on the private Mac helper…');
-        let response; try { response=await d.fetch(new URL(mac).origin+'/music/yt-import',{method:'POST',redirect:'error',credentials:'omit',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({url,as,rights:true}),signal:ctl.signal}); } catch {
-          return stopped()? CANCELLED : out('interrupted','Cannot reach the Mac importer. Check Tailscale, the address, and live app access on your Mac.');
+        const endpoint=new URL(mac).origin+'/music/yt-import';
+        let mime='application/json';
+        if(globalThis.location?.origin==='https://saintsthatkill.github.io'){
+          const probe=new AbortController(), timer=setTimeout(()=>probe.abort(),4000);
+          const cancel=()=>probe.abort();
+          ctl.signal.addEventListener('abort',cancel);
+          try{
+            const check=await d.fetch(endpoint,{redirect:'error',credentials:'omit',cache:'no-store',signal:probe.signal});
+            if(check.status===403)return out('rejected','Mac declined this device. Check the signed-in Tailscale account.');
+            if(check.ok&&await check.text()==='BD56')mime='text/plain';
+          }catch{}finally{clearTimeout(timer);ctl.signal.removeEventListener('abort',cancel)}
+          if(stopped())return CANCELLED;
+        }
+        let response; try { response=await d.fetch(endpoint,{method:'POST',redirect:'error',credentials:'omit',cache:'no-store',headers:{'Content-Type':mime},body:JSON.stringify({url,as,rights:true}),signal:ctl.signal}); } catch {
+          return stopped()? CANCELLED : out('interrupted','The Mac didn’t respond to the live app. Your link is still here. Retry once the helper is online.');
         }
         if(stopped())return CANCELLED;
         const size=Number(response.headers.get('content-length')),audio=as==='audio',type=audio?'audio/mpeg':'video/mp4';

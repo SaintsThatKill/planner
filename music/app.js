@@ -421,7 +421,7 @@ const linkLoad = async () => {
     linkLoadCancel = () => reject(new Error('Import stopped'));
     timer = setTimeout(() => reject(new Error('Importer took too long to load. Try again')), 15000);
   });
-  try { return await Promise.race([import('./importer.js?v=55' + suffix), interrupted]); }
+  try { return await Promise.race([import('./importer.js?v=56' + suffix), interrupted]); }
   finally { clearTimeout(timer); linkLoadCancel = null; }
 };
 // Never silent: while the sheet is open, any uncaught error is shown in it.
@@ -521,8 +521,9 @@ async function importHost(){
   if(valid.test(location.origin+'/music/'))return location.origin+'/music/';
   let saved='';
   try{saved=localStorage.getItem('bdMacAddress')||''}catch{}
-  if(valid.test(saved))return saved;
+
   const token=await plannerToken();
+  if(!token&&valid.test(saved))return saved;
   if(!token)throw Error('Sign in to Brain Dance in Settings to import social links');
   const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),10000);
   try{
@@ -532,7 +533,7 @@ async function importHost(){
     const base='https://'+(await response.json()).host+':8879/music/';
     if(!valid.test(base))throw Error('Invalid helper configuration');
     return base;
-  }finally{clearTimeout(timer)}
+  }catch(e){if(valid.test(saved)&&e.name==='TypeError')return saved;throw e}finally{clearTimeout(timer)}
 }
 $('linkClose').onclick = () => { clipGen++; linkSession++; linkLoadCancel?.(); linkCtl?.cancel(); linkReset(); discardMedia(); $('linkSheet').hidden = true; };
 $('linkStop').onclick = () => {
@@ -620,6 +621,7 @@ $('linkGo').onclick = async () => {
     }
     const r=await linkCtl.start({url,as,rights,local,mac});
     if (my !== linkSession) return;                                    // sheet was closed meanwhile: never touch a newer link (＋ Add's note shows the save)
+    if(mac && r.status==="interrupted")pairingNeeded=true;
     say(note, r.message, 0);
     if (r.status === 'imported' && $('linkUrl').value.trim() === url && stagedMedia === local) { discardMedia(); $('linkUrl').value = ''; }
   } catch (e) { if (my === linkSession) say(note, `Something went wrong (${e?.message || e?.name || 'unknown'}). Nothing was saved.`, 0); }
