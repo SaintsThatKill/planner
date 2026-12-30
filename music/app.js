@@ -421,7 +421,7 @@ const linkLoad = async () => {
     linkLoadCancel = () => reject(new Error('Import stopped'));
     timer = setTimeout(() => reject(new Error('Importer took too long to load. Try again')), 15000);
   });
-  try { return await Promise.race([import('./importer.js?v=53' + suffix), interrupted]); }
+  try { return await Promise.race([import('./importer.js?v=54' + suffix), interrupted]); }
   finally { clearTimeout(timer); linkLoadCancel = null; }
 };
 // Never silent: while the sheet is open, any uncaught error is shown in it.
@@ -531,7 +531,36 @@ function pairMac(){
 }
 if(macAddress){
   try {macAddress.value=localStorage.getItem('bdMacAddress')||'';}catch{}
+  if(!macAddress.value && /^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.ts\.net:8879$/i.test(location.origin))macAddress.value=location.origin+'/music/';
+  function connectFromLink(){
+    const match=location.hash.match(/^#mac=([a-z0-9-]+\.[a-z0-9-]+\.ts\.net)$/i);
+    if(!match)return;
+    history.replaceState(history.state,'',location.pathname+location.search);
+    const base='https://'+match[1].toLowerCase()+':8879/music/';
+    if(macAddress.value!==base&&!confirm('Use '+match[1]+' for Brain Dance imports? Only confirm if this is your Mac.'))return;
+    macAddress.value=base;
+    pairMac();
+    $('linkOpen').click();
+    macAddress.closest('details').open=true;
+    $('bdTest').click();
+  }
+  window.addEventListener('hashchange',connectFromLink);
+  setTimeout(connectFromLink,0);
   macAddress.onchange=pairMac;
+  $('bdTest').onclick=async()=>{
+    const base=pairMac(), status=$('bdPairStatus'), button=$('bdTest');
+    if(!/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.ts\.net:8879\/music\/$/.test(base)){
+      status.textContent='Paste your Mac hostname ending in .ts.net first.';return;
+    }
+    const ctrl=new AbortController(), timer=setTimeout(()=>ctrl.abort(),10000);
+    button.disabled=true; status.textContent='Checking Mac…';
+    const show=msg=>{if(macAddress.value===base)status.textContent=msg};
+    try{
+      const res=await fetch(base+'yt-import',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}',credentials:'omit',redirect:'error',signal:ctrl.signal});
+      show(res.status===400 && (await res.text()).includes('authorized single video')?'Mac connected. Confirm ownership and tap Import.':res.status===429?'Mac busy. Try again shortly.':'Check the Mac helper version and live app access.');
+    }catch{show('Cannot reach Mac. Check Tailscale on both devices and start the helper with live app access.')}
+    finally{clearTimeout(timer);button.disabled=false}
+  };
 }
 $('linkClose').onclick = () => { clipGen++; linkSession++; linkLoadCancel?.(); linkCtl?.cancel(); linkReset(); discardMedia(); $('linkSheet').hidden = true; };
 $('linkStop').onclick = () => {
@@ -595,6 +624,7 @@ $('linkGo').onclick = async () => {
   clipGen++; // Explicit submission supersedes any outstanding clipboard read.
   linkRunning = true;                                                   // one import at a time, taken before any await
   const my = ++linkSession, url = $('linkUrl').value.trim(), rights = $('linkRights').checked, as = linkAs;
+  let pairingNeeded=false;
   const local = stagedMedia, multi = stagedMulti;
   say(note, 'Starting…', 0); $('linkStop').hidden = false;
   try {
@@ -608,7 +638,7 @@ $('linkGo').onclick = async () => {
     if (my !== linkSession) return;
     linkCtl ||= imp.createLinkController({ fetch: (...a) => fetch(...a), File, canKeepFiles, onSaving: () => { $('linkStop').hidden = true; }, verifyPlayable, importFiles, libHas, status: (t) => say(note, t.replace(/(\d+) bytes( of (\d+))?/, (m, a, b, c) => `${fmtB(+a)}${c ? ` of ${fmtB(+c)}` : ''}`), 0) });
     const r = await linkCtl.start({ url, as, rights, local, mac: macAddress ? pairMac() : undefined });
-    if(my===linkSession && macAddress && /Connect your Mac|private https address/.test(r.message||"")){macAddress.closest("details").open=true;macAddress.scrollIntoView({block:"center"});}
+    if(my===linkSession && macAddress && /Connect your Mac|private https address/.test(r.message||"")){pairingNeeded=true;macAddress.closest("details").open=true;macAddress.scrollIntoView({block:"center"});}
     if (my !== linkSession) return;                                    // sheet was closed meanwhile: never touch a newer link (＋ Add's note shows the save)
     say(note, r.message, 0);
     if (r.status === 'imported' && $('linkUrl').value.trim() === url && stagedMedia === local) { discardMedia(); $('linkUrl').value = ''; }
@@ -616,7 +646,7 @@ $('linkGo').onclick = async () => {
   finally {
     linkRunning = false;
     $('linkStop').hidden = true;
-    if (my === linkSession) linkReset();
+    if (my === linkSession && !pairingNeeded) linkReset();
     else if (note.textContent === linkSaving) say(note, '', 0);
   }
 };
