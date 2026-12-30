@@ -57,6 +57,19 @@ input,textarea{scroll-margin-bottom:120px}
 @media(prefers-reduced-motion:reduce){#wall>div{animation:none}}
 
 [hidden]{display:none!important}
-header img{width:62px;height:62px;border-radius:23%}
+
 .cloud{font-size:13px;color:#ccb9dc;padding:8px 0}
 body{min-height:100vh;background:radial-gradient(ellipse at top left,#301238,transparent 58%),#0c0815}
+
+@font-face{font-family:Rajdhani;font-weight:500;src:url('./rajdhani-latin-500-normal.woff2');font-display:swap}
+@font-face{font-family:Rajdhani;font-weight:600;src:url('./rajdhani-latin-600-normal.woff2');font-display:swap}
+@font-face{font-family:Rajdhani;font-weight:700;src:url('./rajdhani-latin-700-normal.woff2');font-display:swap}
+header h1{font:700 clamp(22px,7vw,36px)/1.1 Rajdhani,sans-serif;letter-spacing:.09em}
+header small,#overview summary,.counts{text-transform:uppercase;letter-spacing:.11em}
+#overview summary{color:#ffa5eb;font-weight:700}
+.counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:12px 0;font-size:clamp(10px,2.9vw,14px)}
+.counts div{background:#21112d;border:1px solid #604171;padding:10px 7px;border-radius:12px}
+.counts div:last-child{grid-column:1/-1}
+.counts strong{display:block;font:700 23px/1.2 system-ui;letter-spacing:0;overflow-wrap:anywhere}
+#overview small,#msg,#stats{font:13px/1.5 monospace}
+#refresh,#fold{flex:1}

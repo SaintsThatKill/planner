@@ -5,7 +5,7 @@ const $=id=>document.getElementById(id),main=document.querySelector('main'),list
 const node=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
 const note=t=>$('msg').textContent=t;
 let token='',config,tab='Requests',orders=[],art=[],seq=0;
-function clear(){filter.replaceChildren();$('stats').textContent='';seq++;loaded=catalogReady=false;pending=null;purgeArt();token='';orders=[];art=[];$('wall').replaceChildren();art=[];$('stats').hidden=true;main.hidden=true;auth.hidden=false;$('loginBox').hidden=false;list.replaceChildren();auth.reset();$('find').value='';note('Signed out')}
+function clear(){for(const id of ['req','qt','cn','amt'])$(id).textContent='—';filter.replaceChildren();$('stats').textContent='';seq++;loaded=catalogReady=false;pending=null;purgeArt();token='';orders=[];art=[];$('wall').replaceChildren();art=[];$('stats').hidden=true;main.hidden=true;auth.hidden=false;$('loginBox').hidden=false;list.replaceChildren();auth.reset();$('find').value='';note('Signed out')}
 async function read(url,opts={}){
  const r=await fetch(url,{cache:'no-store',...opts});
  if(!r.ok)throw Error(r.status===403?'Owner access required. Check your sign-in.':'Request failed ('+r.status+'). Check access and try again.');
@@ -203,6 +203,11 @@ function library(query){
  }
 }
 function draw(){
+ const confirmed=orders.filter(o=>outcome(o)==='Confirmed');
+ $('req').textContent=loaded?orders.length:'—';
+ $('qt').textContent=loaded?orders.filter(o=>o.quotedAt||['Quoted','Confirmed'].includes(outcome(o))).length:'—';
+ $('cn').textContent=loaded?confirmed.length:'—';
+ $('amt').textContent=loaded?money(confirmed.reduce((s,o)=>s+(Number(o.price)||0),0)):'—';
  list.replaceChildren();const section=tab,query=find.value.trim().toLowerCase(),isLib=section===lib;
  $('uploadBox').hidden=!isLib;$('stats').hidden=isLib;filter.hidden=isLib;
  find.placeholder=views[tab]?.[1]||'Search names and categories';
