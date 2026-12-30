@@ -421,7 +421,7 @@ const linkLoad = async () => {
     linkLoadCancel = () => reject(new Error('Import stopped'));
     timer = setTimeout(() => reject(new Error('Importer took too long to load. Try again')), 15000);
   });
-  try { return await Promise.race([import('./importer.js?v=56' + suffix), interrupted]); }
+  try { return await Promise.race([import('./importer.js?v=57' + suffix), interrupted]); }
   finally { clearTimeout(timer); linkLoadCancel = null; }
 };
 // Never silent: while the sheet is open, any uncaught error is shown in it.

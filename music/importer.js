@@ -140,21 +140,37 @@ export function createLinkController(d) {
         if(!/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.ts\.net:8879(?:\/music)?\/?$/i.test(mac))
           return out('rejected','Use the private https address ending in .ts.net:8879/music/');
         say('Preparing your file on the private Mac helper…');
-        const endpoint=new URL(mac).origin+'/music/yt-import';
-        let mime='application/json';
+        const primary=new URL(mac).origin+'/music/yt-import';
+        let endpoint=primary,mime='application/json',ready=false;
         if(globalThis.location?.origin==='https://saintsthatkill.github.io'){
-          const probe=new AbortController(), timer=setTimeout(()=>probe.abort(),4000);
-          const cancel=()=>probe.abort();
-          ctl.signal.addEventListener('abort',cancel);
-          try{
-            const check=await d.fetch(endpoint,{redirect:'error',credentials:'omit',cache:'no-store',signal:probe.signal});
-            if(check.status===403)return out('rejected','Mac declined this device. Check the signed-in Tailscale account.');
-            if(check.ok&&await check.text()==='BD56')mime='text/plain';
-          }catch{}finally{clearTimeout(timer);ctl.signal.removeEventListener('abort',cancel)}
+          // Resolve transport before sending any user URL. Never replay a POST.
+          async function health(target){
+            const probe=new AbortController(),timer=setTimeout(()=>probe.abort(),3500);
+            const cancel=()=>probe.abort();
+            ctl.signal.addEventListener('abort',cancel);
+            try{
+              const r=await d.fetch(target,{method:'GET',redirect:'error',credentials:'omit',signal:probe.signal});
+              if(r.status===403)return 'denied';
+              return r.ok && ['BD56','BD57'].includes((await r.text()).trim())?'ready':'legacy'
+            }catch{return 'offline'}
+            finally{clearTimeout(timer);ctl.signal.removeEventListener('abort',cancel)}
+          }
+          let status=await health(primary);
           if(stopped())return CANCELLED;
+          if(status==='offline'){
+            const backup=new URL(primary);backup.port='8889';
+            const second=await health(backup.href);
+            if(stopped())return CANCELLED;
+            if(second==='ready'){endpoint=backup.href;status=second}
+            else if(second==='offline')status=await health(primary);
+          }
+          if(stopped())return CANCELLED;
+          if(status==='denied')return out('rejected','Mac declined this device. Check the signed-in Tailscale account.');
+          ready=status==='ready';
+          if(ready)mime='text/plain';
         }
-        let response; try { response=await d.fetch(endpoint,{method:'POST',redirect:'error',credentials:'omit',cache:'no-store',headers:{'Content-Type':mime},body:JSON.stringify({url,as,rights:true}),signal:ctl.signal}); } catch {
-          return stopped()? CANCELLED : out('interrupted','The Mac didn’t respond to the live app. Your link is still here. Retry once the helper is online.');
+        let response; try { response=await d.fetch(endpoint,{method:'POST',redirect:'error',credentials:'omit',headers:{'Content-Type':mime},body:JSON.stringify({url,as,rights:true}),signal:ctl.signal}); } catch {
+          return stopped()? CANCELLED : out('interrupted',ready?'The Mac connected but the transfer stopped. Your link is saved.':'The phone could not connect to the private importer. Your link is saved.');
         }
         if(stopped())return CANCELLED;
         const size=Number(response.headers.get('content-length')),audio=as==='audio',type=audio?'audio/mpeg':'video/mp4';
