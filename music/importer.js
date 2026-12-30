@@ -134,9 +134,9 @@ export function createLinkController(d) {
     try {
       let f, auth, file;
       const platform=local ? null : classifyLink(url).platform;
-      if (platform==='youtube'||platform==='tiktok') {
+      if (platform==='youtube'||platform==='tiktok'||platform==='instagram') {
         if(rights!==true)return out('needs-confirm','Confirm you own this video or have permission to download it.');
-        if(!mac) return out('unsupported','Open Connect Mac below and paste your private Brain Dance address first.');
+        if(!mac) return out('unsupported','Connect your Mac once below. Your link will stay here.');
         if(!/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.ts\.net:8879(?:\/music)?\/?$/i.test(mac))
           return out('rejected','Use the private https address ending in .ts.net:8879/music/');
         say('Preparing your file on the private Mac helper…');
@@ -146,7 +146,7 @@ export function createLinkController(d) {
         if(stopped())return CANCELLED;
         const size=Number(response.headers.get('content-length')),audio=as==='audio',type=audio?'audio/mpeg':'video/mp4';
         if(!response.ok||response.headers.get('content-type')!==type||!(size>0&&size<=200*1024**2))
-          return out('rejected',response.status===429?'Wait for the current import to finish.':response.status===400?'Paste a single video URL.':response.status===502?'Video unavailable. Check your permission and Mac helper.':'Check your Mac helper and Tailscale sign-in.');
+          return out('rejected',response.status===429?'Wait for the current import to finish.':response.status===400?(platform==='instagram'?'Use a single Reel or video post and update the Mac helper for Instagram.':'Paste a single video URL.'):response.status===502?'Video unavailable. Check your permission and Mac helper.':'Check your Mac helper and Tailscale sign-in.');
         const blob=await response.blob();
         if(stopped())return CANCELLED;
         if(blob.size!==size)return out('rejected','Incomplete transfer. Try again.');
