@@ -1,9 +1,4 @@
-// Brain Dance · authorized media importer: decision logic (prepared, NOT loaded by index.html yet).
-// Authorized page imports use only the paired private Mac.
-// owns or is licensed to download are saved for offline play. Nothing here bypasses a platform's restrictions.
-// Pure functions only: no network, storage, upload or ffmpeg here. The page does the I/O after each check passes.
-
-// Platform families: the domain and every subdomain of it, plus their media CDNs. Never downloadable, whatever the path.
+// Brain Dance authorized media importer.\n// Platform families: the domain and every subdomain of it, plus their media CDNs. Never downloadable, whatever the path.
 const PLATFORM_DOMAINS = {
   youtube: ['youtube.com', 'youtu.be', 'youtube-nocookie.com', 'youtube.googleapis.com', 'ytimg.com', 'googlevideo.com'],
   tiktok: ['tiktok.com', 'tiktokv.com', 'tiktokcdn.com', 'tiktokcdn-us.com', 'byteoversea.com', 'ibytedtos.com', 'muscdn.com'],
@@ -127,7 +122,7 @@ export function createLinkController(d) {
   const say = d.status || (() => {});
   const out = (status, message) => ({ status, message });
   const CANCELLED = out('cancelled', 'Cancelled. Nothing was saved.');
-  async function start({ url, as, rights, local, mac }) {
+  async function start({ url, as, rights, local, token }) {
     if (run) return out('busy', 'An import is already running.');
     const ctl = new AbortController(); run = ctl;               // taken before the first await
     const stopped = () => ctl.signal.aborted;
@@ -136,46 +131,21 @@ export function createLinkController(d) {
       const platform=local ? null : classifyLink(url).platform;
       if (platform==='youtube'||platform==='tiktok'||platform==='instagram') {
         if(rights!==true)return out('needs-confirm','Confirm you own this video or have permission to download it.');
-        if(!mac) return out('unsupported','Connect your Mac once below. Your link will stay here.');
-        if(!/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.ts\.net:8879(?:\/music)?\/?$/i.test(mac))
-          return out('rejected','Use the private https address ending in .ts.net:8879/music/');
-        say('Preparing your file on the private Mac helper…');
-        const primary=new URL(mac).origin+'/music/yt-import';
-        let endpoint=primary,mime='application/json',ready=false;
-        if(globalThis.location?.origin==='https://saintsthatkill.github.io'){
-          // Resolve transport before sending any user URL. Never replay a POST.
-          async function health(target){
-            const probe=new AbortController(),timer=setTimeout(()=>probe.abort(),3500);
-            const cancel=()=>probe.abort();
-            ctl.signal.addEventListener('abort',cancel);
-            try{
-              const r=await d.fetch(target,{method:'GET',redirect:'error',credentials:'omit',signal:probe.signal});
-              if(r.status===403)return 'denied';
-              return r.ok && ['BD56','BD57'].includes((await r.text()).trim())?'ready':'legacy'
-            }catch{return 'offline'}
-            finally{clearTimeout(timer);ctl.signal.removeEventListener('abort',cancel)}
-          }
-          let status=await health(primary);
-          if(stopped())return CANCELLED;
-          if(status==='offline'){
-            const backup=new URL(primary);backup.port='8889';
-            const second=await health(backup.href);
-            if(stopped())return CANCELLED;
-            if(second==='ready'){endpoint=backup.href;status=second}
-            else if(second==='offline')status=await health(primary);
-          }
-          if(stopped())return CANCELLED;
-          if(status==='denied')return out('rejected','Mac declined this device. Check the signed-in Tailscale account.');
-          ready=status==='ready';
-          if(ready)mime='text/plain';
-        }
-        let response; try { response=await d.fetch(endpoint,{method:'POST',redirect:'error',credentials:'omit',headers:{'Content-Type':mime},body:JSON.stringify({url,as,rights:true}),signal:ctl.signal}); } catch {
-          return stopped()? CANCELLED : out('interrupted',ready?'The Mac connected but the transfer stopped. Your link is saved.':'The phone could not connect to the private importer. Your link is saved.');
+        if(!token)return out('rejected','Sign in to Brain Dance in Settings.');
+        say('Preparing your file online…');
+        const endpoint='https://brain-dance-import-production.up.railway.app/music/import';
+        let response;
+        try {
+          response=await d.fetch(endpoint,{method:'POST',redirect:'error',credentials:'omit',
+            headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
+            body:JSON.stringify({url,as,rights:true}),signal:ctl.signal});
+        } catch {
+          return stopped()? CANCELLED : out('interrupted','Could not reach the importer. Your link is saved.');
         }
         if(stopped())return CANCELLED;
         const size=Number(response.headers.get('content-length')),audio=as==='audio',type=audio?'audio/mpeg':'video/mp4';
         if(!response.ok||response.headers.get('content-type')!==type||!(size>0&&size<=200*1024**2))
-          return out('rejected',response.status===429?'Wait for the current import to finish.':response.status===400?(platform==='instagram'?'Use a single Reel or video post and update the Mac helper for Instagram.':'Paste a single video URL.'):response.status===502?'Video unavailable. Check your permission and Mac helper.':'Check your Mac helper and Tailscale sign-in.');
+          return out('rejected',({401:'Sign in again in Settings.',429:'Importer busy or hourly limit reached. Try later.',400:'Paste the link to a single public video.',502:'Video unavailable, restricted or too large. Add your original file instead.',504:'Processing timed out. Try a shorter clip.'})[response.status]||'Import unavailable. Try again later.');
         const blob=await response.blob();
         if(stopped())return CANCELLED;
         if(blob.size!==size)return out('rejected','Incomplete transfer. Try again.');
