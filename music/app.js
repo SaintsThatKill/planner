@@ -421,7 +421,7 @@ const linkLoad = async () => {
     linkLoadCancel = () => reject(new Error('Import stopped'));
     timer = setTimeout(() => reject(new Error('Importer took too long to load. Try again')), 15000);
   });
-  try { return await Promise.race([import('./importer.js?v=57' + suffix), interrupted]); }
+  try { return await Promise.race([import('./importer.js?v=58' + suffix), interrupted]); }
   finally { clearTimeout(timer); linkLoadCancel = null; }
 };
 // Never silent: while the sheet is open, any uncaught error is shown in it.
@@ -516,25 +516,6 @@ $('linkMineBox').onchange = () => {
   if (shortcutTrust && (stagedMedia || stagedMulti)) $('linkRights').checked = true;
 };
 let linkClassifier;
-async function importHost(){
-  const valid=/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.ts\.net:8879\/music\/$/i;
-  if(valid.test(location.origin+'/music/'))return location.origin+'/music/';
-  let saved='';
-  try{saved=localStorage.getItem('bdMacAddress')||''}catch{}
-
-  const token=await plannerToken();
-  if(!token&&valid.test(saved))return saved;
-  if(!token)throw Error('Sign in to Brain Dance in Settings to import social links');
-  const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),10000);
-  try{
-    const response=await fetch('https://the-net-production-5ad6b4b8.up.railway.app/blackwall/demo/music-host',
-      {headers:{Authorization:'Bearer '+token},credentials:'omit',redirect:'error',cache:'no-store',signal:controller.signal});
-    if(!response.ok)throw Error(response.status===401?'Sign in again in Settings':'Mac lookup unavailable ('+response.status+')');
-    const base='https://'+(await response.json()).host+':8879/music/';
-    if(!valid.test(base))throw Error('Invalid helper configuration');
-    return base;
-  }catch(e){if(valid.test(saved)&&e.name==='TypeError')return saved;throw e}finally{clearTimeout(timer)}
-}
 $('linkClose').onclick = () => { clipGen++; linkSession++; linkLoadCancel?.(); linkCtl?.cancel(); linkReset(); discardMedia(); $('linkSheet').hidden = true; };
 $('linkStop').onclick = () => {
   if (linkCtl?.saving()) return say($('linkNote'), linkSaving, 0);
@@ -611,17 +592,18 @@ $('linkGo').onclick = async () => {
     if (my !== linkSession) return;
     linkCtl ||= imp.createLinkController({ fetch: (...a) => fetch(...a), File, canKeepFiles, onSaving: () => { $('linkStop').hidden = true; }, verifyPlayable, importFiles, libHas, status: (t) => say(note, t.replace(/(\d+) bytes( of (\d+))?/, (m, a, b, c) => `${fmtB(+a)}${c ? ` of ${fmtB(+c)}` : ''}`), 0) });
     linkClassifier ||= imp.classifyLink;
-    let mac;
+    let token;
     if(!local && rights && ['youtube','tiktok','instagram'].includes(linkClassifier(url).platform)){
-      say(note,'Connecting to Mac…',0);
+      say(note,'Checking sign-in…',0);
       pairingNeeded=true;
-      mac=await importHost();
+      token=await plannerToken();
+      if(!token)throw Error('Sign in to Brain Dance in Settings to import social links');
       if(my!==linkSession || url!==$('linkUrl').value.trim() || !$('linkRights').checked)return;
       pairingNeeded=false;
     }
-    const r=await linkCtl.start({url,as,rights,local,mac});
+    const r=await linkCtl.start({url,as,rights,local,token});
     if (my !== linkSession) return;                                    // sheet was closed meanwhile: never touch a newer link (＋ Add's note shows the save)
-    if(mac && r.status==="interrupted")pairingNeeded=true;
+    if(token && r.status==="interrupted")pairingNeeded=true;
     say(note, r.message, 0);
     if (r.status === 'imported' && $('linkUrl').value.trim() === url && stagedMedia === local) { discardMedia(); $('linkUrl').value = ''; }
   } catch (e) { if (my === linkSession) say(note, `Something went wrong (${e?.message || e?.name || 'unknown'}). Nothing was saved.`, 0); }
