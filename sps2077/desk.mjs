@@ -44,4 +44,8 @@ async function openStudio(login=false){
 }
 auth.onsubmit=e=>{e.preventDefault();openStudio(true)};
 $('retry').onclick=()=>openStudio();
-openStudio();
+// Dec 31 2026 (The-Net #41): SPS 2077 runs on Railway over HTTPS with its own owner sign-in (server-side Supabase token check),
+// so the launcher opens it directly: no Tailscale, no Mac address lookup. Rollback: ?via=mac keeps the previous Mac route.
+const PRODUCTION='https://sps-2077-production.up.railway.app/owner/';
+if(new URLSearchParams(location.search).get('via')==='mac')openStudio();
+else{$('loginBox').hidden=true;note('Opening SPS 2077…');location.replace(PRODUCTION)}
