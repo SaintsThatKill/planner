@@ -970,31 +970,88 @@ let exactTarget = 0;
 // Default art is derived, never saved as a user cover or synced to the cloud.
 const shard = new Image();
 let activeShard;
-function shardLines(title) {
-  const chars = Array.from(String(title || 'Music').trim().toUpperCase());
-  const width = Math.max(8, Math.ceil(Math.sqrt(chars.length * 2.6)));
-  const rows = [];
-  while (chars.length) {
-    let n = width;
-    if (chars.length > width && chars[width] !== ' ') {
-      const split = chars.slice(0,width).lastIndexOf(' ');
-      if (split >= width * .4) n = split;
-    }
-    const row = chars.splice(0,n).join('').trim();
-    if (row) rows.push(row);
-    while (chars[0] === ' ') chars.shift();
-  }
-  return rows.length ? rows : ['♪'];
-}
+const shardGlyph={
+A:'M0 100L21 0H55L76 100H54L51 81H24L20 100ZM28 62H47L38 15Z',
+B:'M0 0H63L74 11V40L63 49L75 58V92L62 100H0ZM21 19V40H53V19ZM21 59V81H54V59Z',
+D:'M0 0H57L75 18V85L60 100H0ZM21 19V81H54V26L47 19Z',
+E:'M0 0H82L64 19H22V40H62L48 59H22V81H73L61 100H0Z',
+F:'M0 0H82L65 20H22V43H66L49 62H22V95L0 114Z',
+G:'M15 0H76L59 20H22V80H54V60H34L45 42H75V86L61 100H0V16Z',
+K:'M0 0H22V40L56 0H80L42 47L84 112L53 96L24 58H22V100H0Z',
+L:'M0 0H22V80H80L61 100H0Z',
+N:'M0 100V0H21L55 60V0H75V100H55L20 40V100Z',
+O:'M16 0H76V85L60 100H0V16ZM22 25V80H49L54 75V20H27Z',
+P:'M0 0H63L75 12V55L61 69H22V100H0ZM22 20V49H53V20Z',
+R:'M0 0H63L75 12V51L60 65H51L78 104L50 98L28 65H21V100H0ZM21 20V46H53V20Z',
+S:'M15 0H79L62 19H22V37L75 48V85L60 100H-6L12 81H53V64L0 53V15Z',
+T:'M0 0H79L68 20H48V95L26 108V20H0Z',
+U:'M0 0H21V80H53V0H75V86L61 100H12L0 88Z',
+W:'M0 0H19L23 62L33 26H44L54 62L57 0H76L67 100H48L38 68L29 100H9Z',
+Y:'M-3 0H21L38 40L55 0H81L49 62V95L27 112V62Z'}
+Object.assign(shardGlyph,{
+C:'M15 0H78L61 20H22V80H77L60 100H0V15Z',
+H:'M0 0H21V40H54V0H75V100H54V60H21V100H0Z',
+I:'M10 0H75L64 17H48V83H73L62 100H4L13 83H27V17H10Z',
+J:'M9 0H75V85L60 100H0V64H21V80H54V20H9Z',
+M:'M0 100V0H20L38 45L56 0H76V100H57V42L38 83L19 42V100Z',
+Q:'M16 0H76V83L66 92L76 108L51 100H0V16ZM22 20V80H41L32 61H50L55 69V20Z',
+V:'M0 0H22L38 71L54 0H76L51 100H24Z',
+X:'M0 0H24L38 31L54 0H78L51 49L78 100H54L38 68L22 100H-2L25 49Z',
+Z:'M0 0H76V18L28 80H80L66 100H0V82L48 20H0Z'
+});
+const shardPresets = [
+[['GO',152,143,183,99],['EASY',147,249,330,114],['(NIGHTCORE SPED UP)',126,390,323,42]],
+[['OUTLAWS',132,157,343,80],['GET NO',170,249,301,85],['ENTRY',139,347,291,95]],
+[['LA',156,153,192,127],['ESPADA',146,292,329,130]],
+[['FREAK',148,162,339,123],['ON',212,297,234,127]],
+[['BLOW',150,166,331,160],['(SPED UP)',139,345,295,76]]
+];
 function shardLayout(title) {
-  const lines = shardLines(title);
-  const size = Math.min(116, 189 / lines.length, 535 / Math.max(...lines.map(s => s.length)));
-  return lines.map((line,i) => ({line, size, y: 303 + (i-(lines.length-1)/2)*size*.88}));
+  const name=String(title||'Music').trim().toUpperCase().replace(/\s+/g,' ')||'MUSIC';
+  const preset=shardPresets.find(rows=>rows.map(r=>r[0]).join(' ')===name);
+  if(preset) return preset;
+  const sub=name.match(/ (\([^()]+\))$/)?.[1];
+  const words=(sub?name.slice(0,-sub.length-1):name).split(' ');
+  const limit=Math.max(7,Math.ceil(Math.sqrt(name.length*2.7)));
+  const lines=[];
+  for(const word of words){
+    const prev=lines.at(-1);
+    if(prev && !(words.length===2 && !sub) && prev.length+word.length+1<=limit) lines[lines.length-1]+=' '+word;
+    else lines.push(word);
+  }
+  const step=Math.min(180,(sub?214:285)/lines.length);
+  const rows=lines.map((line,i)=>{
+    const w=Math.min(337,Math.max(140,line.length*step*.85));
+    const h=Math.min(step*.87,740/line.length);
+    const x=150+(337-w)*(lines.length===1?.5:i%2?.84:.08);
+    return [line,x,292-(sub?35:0)+(i-(lines.length-1)/2)*step-h/2,w,h];
+  });
+  if(sub) rows.push([sub,141,378,305,Math.min(53,800/sub.length)]);
+  return rows;
 }
-function shardHtml(t) {
-  const text = shardLayout(t.title).map(({line,size,y}) =>
-    '<text x="0" y="0" transform="translate(300 '+(y+size*.32)+') skewX(-14)" text-anchor="middle" font-size="'+size+'">'+esc(line)+'</text>').join('');
-  return '<svg aria-hidden="true" viewBox="0 0 600 600" width="100%" height="100%"><image href="./shard.webp" width="600" height="600"/><g class="shardTitle" fill="#ff595e" stroke="#ff454f" stroke-width="2" font-family="Rajdhani,sans-serif" font-weight="700">'+text+'</g></svg>';
+// The same geometry drives miniature SVGs and full-size canvas artwork.
+function shardShapes(title,draw){
+  for(const [line,x,y,w,h] of shardLayout(title)){
+    if(line.startsWith('(')||/[^A-Z ]/.test(line)){
+      draw(null,line,x,y,w,h);continue;
+    }
+    const scale=w/(line.length*92-12);
+    let offset=0;
+    for(const c of line){
+      if(c===' '){offset+=34;continue}
+      draw(shardGlyph[c],null,x+offset*scale,y,scale,h/100);
+      offset+=92;
+    }
+  }
+}
+function shardHtml(t){
+  let body='';
+  shardShapes(t.title,(path,label,x,y,w,h)=>{
+    const tr='translate('+x+' '+y+') skewX(-13)';
+    body+=path?'<path transform="'+tr+' scale('+w+' '+h+')" d="'+path+'"/>':
+      '<text transform="'+tr+'" y="'+h+'" font-size="'+h*1.52+'" textLength="'+w+'" lengthAdjust="spacingAndGlyphs">'+esc(label)+'</text>';
+  });
+  return '<svg aria-hidden="true" viewBox="0 0 600 600" width="100%" height="100%"><image href="./shard.webp" width="600" height="600"/><g class="shardTitle" fill="#ffaba3" fill-rule="evenodd" style="filter:drop-shadow(0 1px 2px #f21)" font-family="Rajdhani,sans-serif" font-weight="700">'+body+'</g></svg>';
 }
 function songArt(t) {
   if (arts.has(t.id) || t.kind === 'video') return arts.get(t.id);
@@ -1005,13 +1062,22 @@ function songArt(t) {
   const ctx = cv.getContext('2d');
   if (!ctx) return null;
   ctx.drawImage(shard,0,0,600,600);
-  if (title) for (const {line,size,y} of shardLayout(title)) {
-    ctx.save(); ctx.translate(300,y+size*.32); ctx.transform(1,0,-.24,1,0,0);
-    ctx.font = '700 '+size+'px Rajdhani,sans-serif'; ctx.textAlign = 'center';
-    ctx.shadowColor = '#ff0019'; ctx.shadowBlur = 14; ctx.fillStyle = '#ff2838';
-    ctx.fillText(line,0,2,340); ctx.shadowBlur = 4; ctx.fillStyle = '#ff8581';
-    ctx.fillText(line,0,0,340); ctx.restore();
-  }
+
+  if(title) shardShapes(title,(path,label,x,y,w,h)=>{
+    ctx.save(); ctx.translate(x,y); ctx.transform(1,0,-.231,1,0,0);
+    ctx.fillStyle='#ffaba3'; ctx.shadowColor='#ff0019';
+    const shape=path && new Path2D(path);
+    if(shape) ctx.scale(w,h);
+    else {
+      ctx.font='700 '+h*1.52+'px Rajdhani,sans-serif';
+      ctx.scale(w/Math.max(1,ctx.measureText(label).width),1);
+    }
+    for(const blur of [24,9,3]){
+      ctx.shadowBlur=blur;
+      if(shape) ctx.fill(shape,'evenodd'); else ctx.fillText(label,0,h);
+    }
+    ctx.restore();
+  });
   activeShard = {title,url:cv.toDataURL('image/jpeg',.93)};
   return activeShard.url;
 }
