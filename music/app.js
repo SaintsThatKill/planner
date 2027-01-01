@@ -967,14 +967,70 @@ function seekExact(t, sec, gen) {
 let exactTarget = 0;
 
 // ── Lock screen / Control Center ──
+// Default art is derived, never saved as a user cover or synced to the cloud.
+const shard = new Image();
+let activeShard;
+function shardLines(title) {
+  const chars = Array.from(String(title || 'Music').trim().toUpperCase());
+  const width = Math.max(8, Math.ceil(Math.sqrt(chars.length * 2.6)));
+  const rows = [];
+  while (chars.length) {
+    let n = width;
+    if (chars.length > width && chars[width] !== ' ') {
+      const split = chars.slice(0,width).lastIndexOf(' ');
+      if (split >= width * .4) n = split;
+    }
+    const row = chars.splice(0,n).join('').trim();
+    if (row) rows.push(row);
+    while (chars[0] === ' ') chars.shift();
+  }
+  return rows.length ? rows : ['♪'];
+}
+function shardLayout(title) {
+  const lines = shardLines(title);
+  const size = Math.min(116, 189 / lines.length, 535 / Math.max(...lines.map(s => s.length)));
+  return lines.map((line,i) => ({line, size, y: 303 + (i-(lines.length-1)/2)*size*.88}));
+}
+function shardHtml(t) {
+  const text = shardLayout(t.title).map(({line,size,y}) =>
+    '<text x="0" y="0" transform="translate(300 '+(y+size*.32)+') skewX(-14)" text-anchor="middle" font-size="'+size+'">'+esc(line)+'</text>').join('');
+  return '<svg aria-hidden="true" viewBox="0 0 600 600" width="100%" height="100%"><image href="./shard.webp" width="600" height="600"/><g class="shardTitle" fill="#ff595e" stroke="#ff454f" stroke-width="2" font-family="Rajdhani,sans-serif" font-weight="700">'+text+'</g></svg>';
+}
+function songArt(t) {
+  if (arts.has(t.id) || t.kind === 'video') return arts.get(t.id);
+  if (!shard.naturalWidth) return null;
+  const title = hideNames ? '' : t.title || 'Music';
+  if (activeShard?.title === title) return activeShard.url;
+  const cv = document.createElement('canvas'); cv.width = cv.height = 600;
+  const ctx = cv.getContext('2d');
+  if (!ctx) return null;
+  ctx.drawImage(shard,0,0,600,600);
+  if (title) for (const {line,size,y} of shardLayout(title)) {
+    ctx.save(); ctx.translate(300,y+size*.32); ctx.transform(1,0,-.24,1,0,0);
+    ctx.font = '700 '+size+'px Rajdhani,sans-serif'; ctx.textAlign = 'center';
+    ctx.shadowColor = '#ff0019'; ctx.shadowBlur = 14; ctx.fillStyle = '#ff2838';
+    ctx.fillText(line,0,2,340); ctx.shadowBlur = 4; ctx.fillStyle = '#ff8581';
+    ctx.fillText(line,0,0,340); ctx.restore();
+  }
+  activeShard = {title,url:cv.toDataURL('image/jpeg',.93)};
+  return activeShard.url;
+}
+shard.onload = async () => {
+  await document.fonts?.load('700 48px Rajdhani').catch(() => {});
+  activeShard = null;
+  const t = cur();
+  if (t && !arts.has(t.id) && t.kind !== 'video') { vizSet(t); setSession(t); }
+};
+shard.src = './shard.webp';
+
 function setSession(t) {
   if (!('mediaSession' in navigator)) return;
-  const art = t.kind === 'video' || hideNames ? null : arts.get(t.id);
+  const art = t.kind === 'video' || hideNames ? null : songArt(t);
   const icon = [{ src: new URL('icon-512.png?v=4', location.href).href, sizes: '512x512', type: 'image/png' }];
   let artwork = icon;
   if (art) {   // a picture blob URL works on the lock screen more reliably than a long data URL
     try { if (setSession.u) URL.revokeObjectURL(setSession.u); const bin = atob(art.split(',')[1]), buf = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
-      setSession.u = URL.createObjectURL(new Blob([buf], { type: 'image/jpeg' })); const px = art.length > 60000 ? '600x600' : '320x320';
+      setSession.u = URL.createObjectURL(new Blob([buf], { type: 'image/jpeg' })); const px = !arts.has(t.id) || art.length > 60000 ? '600x600' : '320x320';
       artwork = [{ src: setSession.u, sizes: px, type: 'image/jpeg' }, ...icon]; } catch { /* use the icon */ }
   }
   // names hidden: the lock screen shows no title, artist or cover either
@@ -1026,7 +1082,7 @@ seekEl.addEventListener('keydown', (e) => { const step = e.key === 'ArrowRight' 
 setInterval(() => { if (sleepAt && Date.now() >= sleepAt) tick(); }, 15000);
 
 // ── Now-playing UI ──
-const artHtml = (id, fallback) => (arts.get(id) ? `<img src="${arts.get(id)}" alt="">` : fallback);
+const artHtml = (id, fallback, t = byId(id)) => arts.get(id) ? `<img src="${arts.get(id)}" alt="">` : t && t.kind !== "video" ? shardHtml(t) : fallback;
 function renderNow() {
   const t = cur(), playing = !!t && !act().paused;
   const saved = !t && !sourceRequest && recovery();
@@ -1040,7 +1096,7 @@ function renderNow() {
     $('miniPP').innerHTML = IC.play;
   }
   if (!t) return;
-  $('miniArt').innerHTML = artHtml(t.id, t.kind === 'video' ? '🎬' : '♪');
+  $('miniArt').innerHTML = artHtml(t.id, t.kind === 'video' ? '🎬' : '♪', t);
   $('miniT').textContent = t.title; $('miniA').textContent = t.artist || (t.kind === 'video' ? 'Video' : '');
   $('miniPP').innerHTML = playing ? IC.pause : IC.play; $('pp').innerHTML = playing ? IC.pause : IC.play;
   if (vizFor !== t.id) vizSet(t);
@@ -1112,7 +1168,7 @@ function rowHtml(t, extra = '') {
   const here = onPhone.has(t.id);
   const sub = [t.artist || (t.kind === 'video' ? 'Video' : 'Unknown artist'), t.duration ? `${cropped(t) ? '✂ ' : ''}${fmtT(clipLen(t))}` : '', here ? '' : t.cloud ? '☁ in backup' : '📲 on another device', t.cloud && here ? '☁' : ''].filter(Boolean).join(' · ');
   return `<div class="row${t.id === curId ? ' cur' : ''}${here || t.cloud ? '' : ' missing'}" data-id="${t.id}">
-    <div class="art">${artHtml(t.id, t.kind === 'video' ? '🎬' : '♪')}</div>
+    <div class="art">${artHtml(t.id, t.kind === 'video' ? '🎬' : '♪', t)}</div>
     <div class="meta"><div class="t1">${esc(t.title)}</div><div class="t2">${esc(sub)}</div></div>
     ${extra}<button class="more" data-more="${t.id}" aria-label="Options">⋯</button></div>`;
 }
@@ -1211,7 +1267,7 @@ $('tsClose').onclick = () => { $('trackSheet').hidden = true; };
 $('tsSave').onclick = async () => {
   if (!$('tsTitle').value.trim()) return say('tsNameNote', 'Give it a name first.');
   const t = byId(tsId); t.title = $('tsTitle').value.trim() || t.title; t.artist = $('tsArtist').value.trim(); t.editedAt = Date.now();
-  await saveLib(); render(); if (tsId === curId) { setSession(t); renderNow(); } say('tsNameNote', 'Saved.');
+  await saveLib(); render(); $('tsCover').innerHTML = artHtml(t.id, '🎬'); renderNow(); if (tsId === curId) { setSession(t); vizSet(t); } say('tsNameNote', 'Saved.');
 };
 $('tsAdd').onclick = async () => {
   let pid = $('tsPl').value;
@@ -1425,10 +1481,12 @@ function meterLevels(key, N, env, pos, playing, active) {
   }
   return st;
 }
+let artSerial = 0;
 function vizSet(t) {
+  const serial = ++artSerial;
   vizFor = t.id; vizImg = null; vizPal = null; avgE = 0.3;
-  const art = arts.get(t.id);
-  if (art) { const im = new Image(); im.onload = () => { if (vizFor === t.id) vizImg = im; }; im.src = art; paletteOf(art).then((p) => { if (vizFor === t.id) vizPal = p; }); }
+  const art = songArt(t);
+  if (art) { const im = new Image(); im.onload = () => { if (serial === artSerial) vizImg = im; }; im.src = art; paletteOf(art).then((p) => { if (serial === artSerial) vizPal = p; }); }
   if (!envs.has(t.id)) kvGet(`env:${t.id}`).then((e) => { if (e?.v === 2) envs.set(t.id, e); else setTimeout(() => { if (curId === t.id && curBlob) buildEnv(t, curBlob); }, 1500); }).catch(() => {});
 }
 function vizStart() { if (!vizRaf && !$('player').hidden && !watching) vizRaf = requestAnimationFrame(vizFrame); }
@@ -1446,15 +1504,16 @@ function vizFrame(ts) {
   const g = playing && songFx ? Math.max(0, 1 - (ts - lastSpike) / 280) : 0;       // glitch strength, kicks on hits
   x.globalCompositeOperation = 'source-over'; x.globalAlpha = 1;
   x.fillStyle = light ? '#f3eded' : '#050203'; x.fillRect(0, 0, W, H);
+  const generated = !arts.has(t.id) && t.kind !== "video";
   if (vizImg) {
-    x.globalAlpha = playing ? 0.34 : 0.55; x.drawImage(vizImg, 0, 0, W, H); x.globalAlpha = 1;
+    x.globalAlpha = generated ? 1 : playing ? 0.34 : 0.55; x.drawImage(vizImg, 0, 0, W, H); x.globalAlpha = 1;
     const gr = x.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, light ? 'rgba(255,255,255,.1)' : 'rgba(0,0,0,.15)'); gr.addColorStop(0.5, 'rgba(0,0,0,0)'); gr.addColorStop(1, light ? 'rgba(255,255,255,.25)' : 'rgba(0,0,0,.4)'); x.fillStyle = gr; x.fillRect(0, 0, W, H);
   } else {
     const [r, gg, b] = pal[0], gr = x.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, W * 0.72);
     gr.addColorStop(0, `rgba(${r},${gg},${b},${light ? 0.16 : 0.24})`); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, W, H);
   }
   // the strip: a live meter, flat until the sound comes in, then every bar jumps with it
-  const N = 40, bw = W / N, mid = H / 2, amp = H * 0.5;
+  const N = 40, bw = W / N, mid = generated ? H * .765 : H / 2, amp = H * (generated ? .105 : .5);
   const lv = meterLevels('song', N, env, pos, playing, pos >= s0 && pos <= e0);
   x.globalCompositeOperation = light ? 'multiply' : 'lighter';
   [[pal[0], -1, 0.75], [pal[1], 1, 0.7], [pal[2], 0, 0.9]].forEach(([c, dir, alpha], pi) => {
@@ -1772,7 +1831,7 @@ function drawEyes() {
 }
 function setHideNames(on) {
   hideNames = on; try { localStorage.setItem('music-hide-names', on ? '1' : '0'); } catch { /* */ }
-  drawEyes(); if (cur()) setSession(cur());
+  drawEyes(); if (cur()) { setSession(cur()); vizSet(cur()); }
   say(tab && !$('player').hidden ? 'playerNote' : 'addNote', on ? 'Song names hidden (lock screen too). Tap the eye to show them.' : 'Song names showing.');
 }
 $('hideNames').onclick = () => setHideNames(!hideNames);
