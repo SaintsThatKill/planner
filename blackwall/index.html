@@ -105,11 +105,13 @@ nav { flex-wrap: wrap; }
 <nav role="tablist" id="tabs">
   <button role="tab" data-v="home" aria-selected="true">Home</button><button role="tab" data-v="exchange">Exchange</button><button role="tab" data-v="session">Session</button><button role="tab" data-v="history">History</button><button role="tab" data-v="net">The Net</button>
 </nav>
+<style>.toplinks{display:flex;gap:8px;margin:0 0 14px}.toplinks .links.links{flex:1 1 0;min-width:0;margin:0!important;padding:0!important;border:1px solid var(--ln,var(--border))!important;display:flex}
+.toplinks .links.links a,.toplinks .links.links button{flex:1;display:flex;align-items:center;justify-content:center;text-align:center;min-height:48px;margin:0;padding:6px 8px;font-size:15px;line-height:1.15}</style>
+<div class="toplinks"><form class="links" id="chartLink" action="./chart.html" method="get"><button type="submit">Market chart</button><input type="hidden" name="source" value="preview" id="chartSrc" disabled></form>
+<p class="links" id="intelLink"><a href="./intel.html" id="intelA">Intelligence</a></p>
+<p class="links" id="atomLink"><a href="./atom.html">Atom</a></p></div>
 <div id="health" class="note mono" role="status" hidden></div>
 <main id="view" class="view" aria-live="polite"></main>
-<form class="links" id="chartLink" action="./chart.html" method="get">&gt; <button type="submit">Market chart</button><input type="hidden" name="source" value="preview" id="chartSrc" disabled></form>
-<p class="links" id="intelLink">&gt; <a href="./intel.html" id="intelA">Intelligence (read-only history and rankings)</a></p>
-<p class="links" id="atomLink" style="border-top:0;margin-top:0;padding-top:0">&gt; <a href="./atom.html">Atom (real-delay swing bot, paper)</a></p>
 <div class="foot mono" id="foot">PAPER ONLY / NO REAL MONEY</div>
 </div>
 <div class="sheet" id="sheet" hidden><div role="dialog" aria-label="Settings" id="sheetBody"></div></div>
